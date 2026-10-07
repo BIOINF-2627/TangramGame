@@ -1,0 +1,6 @@
+.idea/
+.DS_Store
+*/.DS_Store
+/Code/Server/node_modules/
+/Latex/chapters/*.log
+/Code/Evaluation/node_modules/
