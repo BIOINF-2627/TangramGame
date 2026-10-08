@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 // The transport/DOM are simulated; geometry, snapping, sensor filtering and game code are real.
-async function setup() {
+async function setup(envText = 'REHAPIANO_MOVEMENT_RANGE=1') {
     const elements = new Map(), listeners = new Map(), intervals = [];
     let now = 0;
     class Element {
@@ -43,7 +43,9 @@ async function setup() {
     }
     const context = vm.createContext({
         console, WebSocket: Socket, performance: { now: () => now },
-        fetch: async () => ({ ok: true, json: async () => ({}) }),
+        fetch: async url => url === '.env'
+            ? { ok: envText !== null, text: async () => envText }
+            : { ok: true, json: async () => ({}) },
         setTimeout: () => 1, clearTimeout() {}, setInterval: callback => intervals.push(callback),
         CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } },
         document: {
@@ -270,4 +272,54 @@ test('overlapping polygons grab the top piece and resets hide the cursor until f
     assert.equal(elements.get('rehapiano-cursor').attributes.display, 'block');
     c.setToSol();
     assert.equal(elements.get('rehapiano-cursor').attributes.display, 'none');
+});
+
+function cursorCoordinates(elements) {
+    const transform = elements.get('rehapiano-cursor').attributes.transform;
+    const match = transform.match(/^translate\((\S+) (\S+)\)$/);
+    return { x: Number(match[1]), y: Number(match[2]) };
+}
+
+test('the env range controls both sensor formats without changing sensitivity when fingers press', async () => {
+    const poses = [
+        { quatW: Math.cos(0.2), quatX: Math.sin(0.2) / Math.sqrt(2), quatY: Math.sin(0.2) / Math.sqrt(2) },
+        { quatW: undefined, quatX: undefined, quatY: undefined, quatZ: undefined, pitch: 160, roll: 160 }
+    ];
+    for (const pose of poses) {
+        const distances = [];
+        for (const range of [0.5, 1, 2]) {
+            const { elements, send, calibrate } = await setup(`REHAPIANO_MOVEMENT_RANGE=${range}`);
+            calibrate();
+            for (let t = 1500; t <= 3500; t += 20) send(t, false, pose);
+            const open = cursorCoordinates(elements);
+            for (let t = 3520; t <= 5520; t += 20) send(t, true, pose);
+            const pressed = cursorCoordinates(elements);
+            assert.ok(Math.abs(pressed.x - open.x) < 0.001);
+            assert.ok(Math.abs(pressed.y - open.y) < 0.001);
+            distances.push({ x: Math.abs(open.x - 45), y: Math.abs(open.y - 30) });
+        }
+        for (const axis of ['x', 'y']) {
+            assert.ok(distances[0][axis] > distances[1][axis], 'smaller range needs less hand tilt');
+            assert.ok(distances[1][axis] > distances[2][axis], 'larger range needs more hand tilt');
+        }
+    }
+});
+
+test('missing or invalid env ranges preserve defaults, and quoted values with comments load', async () => {
+    const pose = { quatW: Math.cos(0.2), quatX: Math.sin(0.2) };
+    async function position(envText) {
+        const { elements, send, calibrate } = await setup(envText);
+        calibrate();
+        for (let t = 1500; t <= 1900; t += 20) send(t, false, pose);
+        return cursorCoordinates(elements);
+    }
+    const baseline = await position('REHAPIANO_MOVEMENT_RANGE=1');
+    for (const envText of [null, '', '# REHAPIANO_MOVEMENT_RANGE=2',
+        'REHAPIANO_MOVEMENT_RANGE=', 'REHAPIANO_MOVEMENT_RANGE=0',
+        'REHAPIANO_MOVEMENT_RANGE=-1', 'REHAPIANO_MOVEMENT_RANGE=Infinity',
+        'REHAPIANO_MOVEMENT_RANGE=not-a-number']) {
+        assert.deepEqual(await position(envText), baseline, String(envText));
+    }
+    assert.deepEqual(await position('REHAPIANO_MOVEMENT_RANGE=0.5'),
+        await position('  export REHAPIANO_MOVEMENT_RANGE="0.5" # smaller range\r\n'));
 });

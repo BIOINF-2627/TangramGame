@@ -26,6 +26,13 @@ the WebSocket URL, finger thresholds, or default hand. On a remote computer,
 `127.0.0.1` refers to the computer running the browser. An HTTPS page needs a secure
 `wss://` endpoint.
 
+Adjust `REHAPIANO_MOVEMENT_RANGE` in `Code/.env` and reload the page to change
+how much hand tilt is needed to move the cursor and drag pieces. `1` keeps the
+current range, `1.5` requires more movement, and `0.5` requires less movement.
+The value must be a finite number greater than zero; invalid or missing values
+fall back to `1`. Both quaternion and Euler sensor input use this setting.
+`Code/.env` contains public browser settings and is served with the game.
+
 The controls are ported from `rehapiano-game/src/utils/imuController.ts` and the
 existing-piece controls in `src/components/PentominoGame.tsx`, with Tangram's
 45-degree rotations and polygon snapping:

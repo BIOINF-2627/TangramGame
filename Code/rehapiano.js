@@ -2,7 +2,8 @@
 (function () {
     "use strict";
     const defaults = { WEBSOCKET_URL: "ws://127.0.0.1:5555/ws",
-        TENSOMETER_RAW_THRESHOLD: 2000, TENSOMETER_NORM_THRESHOLD: 12, USE_LEFT_HAND: true };
+        TENSOMETER_RAW_THRESHOLD: 2000, TENSOMETER_NORM_THRESHOLD: 12, USE_LEFT_HAND: true,
+        MOVEMENT_RANGE: 1 };
 
     window.addEventListener("load", async function () {
         const status = document.getElementById("rehapiano-status");
@@ -15,6 +16,18 @@
             const response = await fetch("configuration.json", { cache: "no-cache" });
             if (response.ok) config = { ...config, ...await response.json() };
         } catch (error) { console.warn("RehaPiano: using default configuration", error); }
+        try {
+            const response = await fetch(".env", { cache: "no-cache" });
+            if (response.ok) {
+                for (const line of (await response.text()).split(/\r?\n/)) {
+                    const match = line.match(/^\s*(?:export\s+)?REHAPIANO_MOVEMENT_RANGE\s*=\s*(?:"([^"]*)"|'([^']*)'|([^#]*))\s*(?:#.*)?$/);
+                    if (match) config.MOVEMENT_RANGE = Number(match[1] ?? match[2] ?? match[3]);
+                }
+            }
+        } catch (error) { /* A missing .env keeps the default range. */ }
+        if (!Number.isFinite(config.MOVEMENT_RANGE) || config.MOVEMENT_RANGE <= 0) {
+            config.MOVEMENT_RANGE = defaults.MOVEMENT_RANGE;
+        }
         let controller, input, socket, reconnectTimer;
         let connected = false, calibrated = false, calibrating = true;
         let calibrationStart = null, lastSampleAt = null, eulerNeutral = null;
@@ -134,6 +147,8 @@
         function requestCalibration() {
             if (input) input.reset();
             controller = new window.SingleIMUController();
+            controller.tiltClamp *= config.MOVEMENT_RANGE;
+            controller.maxTiltDeg *= config.MOVEMENT_RANGE;
             // Pressing fingers must not change the cursor's position for the same hand tilt.
             controller.precisionScale = 1;
             controller.resetPosition();
