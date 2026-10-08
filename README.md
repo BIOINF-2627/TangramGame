@@ -32,8 +32,10 @@ existing-piece controls in `src/components/PentominoGame.tsx`, with Tangram's
 
 * Choose Left or Right, hold your hand in its neutral position and squeeze all
   five fingers for 1.3 seconds to calibrate. Release before playing.
-* Hold all five fingers for more than 200 ms, then tilt the hand to move the
-  selected piece relative to its current position. Release to snap it in place.
+* Tilt the hand with fingers released to move the cursor without moving pieces.
+  Point at a piece and hold all five fingers for more than 200 ms to grab it,
+  then tilt to drag it. Release to snap it in place. A grip starting on empty
+  space does not grab a piece.
 * Two squeezes shorter than 200 ms within one second select the next of seven
   pieces. The selected piece has a dark blue outline.
 * While holding all five fingers, a positive wrist rotation (gyro Z) turns the

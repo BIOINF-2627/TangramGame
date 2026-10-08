@@ -24,7 +24,13 @@ async function setup() {
             if (name === 'id') { this.id = value; elements.set(value, this); }
         }
         setAttributeNS(ns, name, value) { this.setAttribute(name, value); }
-        appendChild(child) { this.children.push(child); child.parentNode = this; }
+        appendChild(child) {
+            if (child.parentNode) {
+                const siblings = child.parentNode.children;
+                siblings.splice(siblings.indexOf(child), 1);
+            }
+            this.children.push(child); child.parentNode = this;
+        }
         addEventListener(name, callback) { (this.listeners[name] ||= []).push(callback); }
         fire(name) { for (const callback of this.listeners[name] || []) callback({}); }
     }
@@ -86,17 +92,26 @@ async function setup() {
         send(time, true); send(time + 50, false);
         send(time + 100, true); send(time + 150, false);
     }
-    return { context, elements, sockets, send, calibrate, doubleTap, intervals,
+    function pointAt(time, location) {
+        const left = elements.get('rehapiano-hand').value === 'left';
+        const pose = { quatW: undefined, quatX: undefined, quatY: undefined, quatZ: undefined,
+            roll: Math.cbrt((location.toFloatX() - 45) / 45) * 25 * 16,
+            pitch: Math.cbrt((location.toFloatY() - 30) / 30 * (left ? -1 : 1)) * 25 * 16 };
+        for (let t = time - 40; t < time; t++) send(t, false, pose);
+        return pose;
+    }
+    return { context, elements, sockets, send, calibrate, doubleTap, pointAt, intervals,
         advance: time => { now = time; } };
 }
 
 test('sensor input moves real Tangram polygons, rotates 45 degrees and flips only parallelogram', async () => {
-    const { context: c, elements, send, calibrate, doubleTap } = await setup();
+    const { context: c, elements, send, calibrate, doubleTap, pointAt } = await setup();
     calibrate();
     assert.match(elements.get('rehapiano-selection').textContent, /1 \/ 7/);
     const before = c.gameOutline[0].anchor.toFloatX();
-    send(1500, true);
-    send(1750, true);
+    const pose = pointAt(1500, c.gameOutline[0].center());
+    send(1500, true, pose);
+    send(1750, true, pose);
     const angle = -Math.PI / 12;
     for (let t = 1800; t <= 2200; t += 20) send(t, true, { quatW: Math.cos(angle), quatX: Math.sin(angle) });
     assert.ok(Math.abs(c.gameOutline[0].anchor.toFloatX() - before) > 1);
@@ -104,7 +119,8 @@ test('sensor input moves real Tangram polygons, rotates 45 degrees and flips onl
     assert.equal(c.currentTan, -1);
     assert.equal(c.translations, 1);
     assert.equal(elements.get('piece0').attributes.points, c.gameOutline[0].toSVG());
-    assert.equal(elements.has('rehapiano-cursor'), false);
+    assert.equal(elements.get('rehapiano-cursor').attributes.display, 'block');
+    assert.equal(elements.get('rehapiano-cursor').attributes['pointer-events'], 'none');
     const orientation = c.gameOutline[0].orientation;
     send(2300, true);
     for (let t = 2320; t < 2600; t += 20) send(t, true, { gyroZ: 640 });
@@ -128,12 +144,13 @@ test('sensor input moves real Tangram polygons, rotates 45 degrees and flips onl
 });
 
 test('release snaps to the exact target and solution/reset disable pending sensor movement', async () => {
-    const { context: c, send, calibrate, elements } = await setup();
+    const { context: c, send, calibrate, elements, pointAt } = await setup();
     calibrate();
     c.gameOutline[0] = c.generated[0].tans[0].dup();
     c.gameOutline[0].anchor.x.add(new c.IntAdjoinSqrt2(0.1, 0));
     c.updateTanPiece(0);
-    send(1500, true); send(1750, true); send(1800, false);
+    const pose = pointAt(1500, c.gameOutline[0].center());
+    send(1500, true, pose); send(1750, true, pose); send(1800, false, pose);
     assert.ok(c.gameOutline[0].anchor.eq(c.generated[0].tans[0].anchor));
     assert.equal(c.snapped[0], true);
     send(1900, true); send(2150, true);
@@ -151,11 +168,14 @@ test('release snaps to the exact target and solution/reset disable pending senso
 });
 
 test('stale samples stop a move; disconnect and hand change require calibration again', async () => {
-    const { context: c, send, calibrate, elements, intervals, advance, sockets } = await setup();
+    const { context: c, send, calibrate, elements, intervals, advance, sockets, pointAt } = await setup();
     calibrate();
-    send(1500, true); send(1750, true);
+    const pose = pointAt(1500, c.gameOutline[0].center());
+    send(1500, true, pose); send(1750, true, pose);
+    assert.equal(c.translations, 1);
     advance(3000);
     intervals[0]();
+    assert.equal(elements.get('rehapiano-cursor').attributes.display, 'none');
     const stopped = c.gameOutline[0].toSVG();
     send(3050, true, { quatW: 0.9, quatX: 0.4 });
     assert.equal(c.gameOutline[0].toSVG(), stopped);
@@ -181,4 +201,73 @@ test('a long gap between samples does not complete calibration', async () => {
     assert.equal(elements.get('rehapiano-selection').textContent, '');
     send(2000, true); send(2500, true); send(2900, true);
     assert.match(elements.get('rehapiano-progress').textContent, /Calibrated/);
+});
+
+test('open fingers move only the cursor; a grip drags the piece under it and release leaves it in place', async () => {
+    const { context: c, elements, send, calibrate, pointAt } = await setup();
+    calibrate();
+    const before = c.gameOutline.map(piece => piece.toSVG());
+    const cursor = elements.get('rehapiano-cursor');
+    const neutral = cursor.attributes.transform;
+    const pose = pointAt(1500, c.gameOutline[3].center());
+    assert.notEqual(cursor.attributes.transform, neutral);
+    assert.deepEqual(c.gameOutline.map(piece => piece.toSVG()), before);
+    assert.equal(c.translations, 0);
+    assert.equal(cursor.attributes.stroke, '#17647d');
+    const grabAnchor = c.gameOutline[3].anchor.dup();
+
+    send(1500, true, pose);
+    send(1750, true, pose);
+    assert.match(elements.get('rehapiano-selection').textContent, /4 \/ 7/);
+    assert.equal(c.translations, 1);
+    assert.equal(cursor.attributes.stroke, '#FF9900');
+    assert.ok(c.gameOutline[3].anchor.distance(grabAnchor) < 0.1,
+        'squeezing at a steady tilt must not make the cursor or piece jump');
+    for (let t = 1800; t <= 2200; t += 20) send(t, true);
+    assert.notEqual(c.gameOutline[3].toSVG(), before[3]);
+    for (const i of [0, 1, 2, 4, 5, 6]) assert.equal(c.gameOutline[i].toSVG(), before[i]);
+    send(2250, false);
+    const released = c.gameOutline.map(piece => piece.toSVG());
+    pointAt(2400, c.gameOutline[1].center());
+    assert.deepEqual(c.gameOutline.map(piece => piece.toSVG()), released);
+    assert.equal(elements.get('game').children.at(-1), cursor);
+    assert.equal(elements.get('game').children.filter(child => child === cursor).length, 1);
+});
+
+test('a grip beginning on empty space cannot grab a piece when the cursor passes over it', async () => {
+    const { context: c, send, calibrate } = await setup();
+    calibrate();
+    const before = c.gameOutline.map(piece => piece.toSVG());
+    send(1500, true); send(1750, true);
+    const center = c.gameOutline[3].center();
+    const pose = { quatW: undefined, quatX: undefined, quatY: undefined, quatZ: undefined,
+        roll: Math.cbrt((center.toFloatX() - 45) / 45) * 400,
+        pitch: Math.cbrt((30 - center.toFloatY()) / 30) * 400 };
+    for (let t = 1800; t <= 2400; t += 20) send(t, true, pose);
+    send(2450, false, pose);
+    assert.equal(c.translations, 0);
+    assert.deepEqual(c.gameOutline.map(piece => piece.toSVG()), before);
+});
+
+test('overlapping polygons grab the top piece and resets hide the cursor until fingers are released', async () => {
+    const { context: c, elements, send, calibrate } = await setup();
+    const center = new c.Point(new c.IntAdjoinSqrt2(45, 0), new c.IntAdjoinSqrt2(30, 0));
+    for (const i of [0, 6]) {
+        c.gameOutline[i].anchor.add(center.dup().subtract(c.gameOutline[i].center()));
+        c.updateTanPiece(i);
+    }
+    calibrate();
+    const before = c.gameOutline[0].toSVG();
+    send(1500, true); send(1750, true);
+    assert.match(elements.get('rehapiano-selection').textContent, /7 \/ 7/);
+    for (let t = 1800; t <= 2200; t += 20) send(t, true, { quatW: Math.cos(0.2), quatX: Math.sin(0.2) });
+    assert.equal(c.gameOutline[0].toSVG(), before);
+    c.resetPieces();
+    assert.equal(elements.get('rehapiano-cursor').attributes.display, 'none');
+    send(2250, true);
+    assert.equal(elements.get('rehapiano-cursor').attributes.display, 'none');
+    send(2300, false);
+    assert.equal(elements.get('rehapiano-cursor').attributes.display, 'block');
+    c.setToSol();
+    assert.equal(elements.get('rehapiano-cursor').attributes.display, 'none');
 });

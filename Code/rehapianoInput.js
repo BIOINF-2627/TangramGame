@@ -19,8 +19,10 @@
 
         cancel() {
             if (this.moving || this.transformed) this.actions.finish();
+            if (this.actions.hideCursor) this.actions.hideCursor();
             this.gripping = false;
             this.moving = false;
+            this.moveAttempted = false;
             this.transformed = false;
             this.tapAt = null;
             this.waitForRelease = true;
@@ -67,16 +69,18 @@
                 return;
             }
             if (this.waitForRelease) {
-                if (!grip) this.waitForRelease = false;
-                return;
+                if (grip) return;
+                this.waitForRelease = false;
             }
             const position = { x: out.posNorm.x, y: this.config.USE_LEFT_HAND ? -out.posNorm.y : out.posNorm.y };
+            if (this.actions.cursor) this.actions.cursor(position, grip);
             if (grip && !this.gripping) {
                 this.gripping = true;
                 this.gripAt = now;
                 this.gripPosition = position;
                 this.transformed = false;
                 this.flipDirection = 0;
+                this.moveAttempted = false;
             }
             if (!grip && this.gripping) {
                 const duration = now - this.gripAt;
@@ -121,12 +125,12 @@
             }
             // As in Pentomino, a rotation/flip locks translation until the grip is released.
             if (!this.transformed && now - this.gripAt > 200) {
-                if (!this.moving) {
-                    this.actions.begin(position);
-                    this.moving = true;
+                if (!this.moveAttempted) {
+                    this.moveAttempted = true;
+                    this.moving = this.actions.begin(this.gripPosition) !== false;
                     this.tapAt = null;
                 }
-                this.actions.move(position);
+                if (this.moving) this.actions.move(position);
             }
         }
     }

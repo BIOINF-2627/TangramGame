@@ -24,8 +24,41 @@
         const point = (x, y) => new Point(new IntAdjoinSqrt2(x, 0), new IntAdjoinSqrt2(y, 0));
         const playing = () => document.getElementById("game").style.display === "block" &&
             !gameSolved && document.getElementById("piece0") !== null;
+        const cursorPoint = position => point(45 + position.x * 45, 30 + position.y * 30);
+
+        function hideCursor() {
+            const cursor = document.getElementById("rehapiano-cursor");
+            if (cursor) cursor.setAttribute("display", "none");
+        }
+
+        function updateCursor(position, grip) {
+            let cursor = document.getElementById("rehapiano-cursor");
+            if (!cursor) {
+                cursor = document.createElementNS("http://www.w3.org/2000/svg", "g");
+                cursor.setAttribute("id", "rehapiano-cursor");
+                cursor.setAttribute("pointer-events", "none");
+                cursor.setAttribute("aria-hidden", "true");
+                const ring = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+                ring.setAttribute("r", "0.9");
+                ring.setAttribute("fill", "white");
+                ring.setAttribute("fill-opacity", "0.7");
+                ring.setAttribute("stroke-width", "0.25");
+                cursor.appendChild(ring);
+                const cross = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                cross.setAttribute("d", "M -1.4 0 H 1.4 M 0 -1.4 V 1.4");
+                cross.setAttribute("stroke-width", "0.2");
+                cursor.appendChild(cross);
+            }
+            const location = cursorPoint(position);
+            cursor.setAttribute("transform", "translate(" + location.toFloatX() + " " + location.toFloatY() + ")");
+            cursor.setAttribute("stroke", grip ? "#FF9900" : "#17647d");
+            cursor.setAttribute("display", "block");
+            // Keep the cursor above pieces and hints, including after a new puzzle.
+            document.getElementById("game").appendChild(cursor);
+        }
 
         function highlight() {
+            if (!playing() || !calibrated || calibrating) hideCursor();
             for (let i = 0; i < 7; i++) {
                 const piece = document.getElementById("piece" + i);
                 if (piece) piece.setAttribute("stroke", i === active && calibrated && !calibrating ? "#17647d" : "#E9E9E9");
@@ -48,11 +81,26 @@
         }
 
         const actions = {
+            cursor: updateCursor,
+            hideCursor,
             next() { active = (active + 1) % 7; highlight(); },
             begin(position) {
+                const location = cursorPoint(position);
+                let hit = -1;
+                // Later polygons are drawn on top; test their actual shape, including edges.
+                for (let i = 6; i >= 0; i--) {
+                    if (containsPoint(gameOutline[i].getPoints(), location) !== -1) {
+                        hit = i;
+                        break;
+                    }
+                }
+                if (hit === -1) return false;
+                active = hit;
                 startPosition = position;
                 startAnchor = gameOutline[active].anchor.dup();
                 translations++;
+                highlight();
+                return true;
             },
             move(position) {
                 const piece = gameOutline[active];
@@ -86,6 +134,8 @@
         function requestCalibration() {
             if (input) input.reset();
             controller = new window.SingleIMUController();
+            // Pressing fingers must not change the cursor's position for the same hand tilt.
+            controller.precisionScale = 1;
             controller.resetPosition();
             input = new window.RehaPianoInput(controller, actions, config);
             calibrated = false;
