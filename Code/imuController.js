@@ -78,9 +78,10 @@ class SingleIMUController {
             pitchDeg: ((_a = raw.pitch) !== null && _a !== void 0 ? _a : 0) / 16,
             rollDeg: ((_b = raw.roll) !== null && _b !== void 0 ? _b : 0) / 16,
             yawDeg: ((_c = raw.yaw) !== null && _c !== void 0 ? _c : 0) / 16,
-            gyroX_dps: ((_d = raw.gyroX) !== null && _d !== void 0 ? _d : 0) / 16,
-            gyroY_dps: ((_e = raw.gyroY) !== null && _e !== void 0 ? _e : 0) / 16,
-            gyroZ_dps: ((_f = raw.gyroZ) !== null && _f !== void 0 ? _f : 0) / 16,
+            // The live streamer already sends gyro in degrees/second (as in improved PentominoGame).
+            gyroX_dps: ((_d = raw.gyroX) !== null && _d !== void 0 ? _d : 0),
+            gyroY_dps: ((_e = raw.gyroY) !== null && _e !== void 0 ? _e : 0),
+            gyroZ_dps: ((_f = raw.gyroZ) !== null && _f !== void 0 ? _f : 0),
             linAccX: ((_g = raw.linAccX) !== null && _g !== void 0 ? _g : 0) / 100,
             linAccY: ((_h = raw.linAccY) !== null && _h !== void 0 ? _h : 0) / 100,
             linAccZ: ((_j = raw.linAccZ) !== null && _j !== void 0 ? _j : 0) / 100,

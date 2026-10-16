@@ -40,22 +40,36 @@ existing-piece controls in `src/components/PentominoGame.tsx`, with Tangram's
 * Choose Left or Right, hold your hand in its neutral position and squeeze all
   five fingers for 1.3 seconds to calibrate. Release before playing.
 * Tilt the hand with fingers released to move the cursor without moving pieces.
+  The right glove's horizontal axis is mirrored so the cursor follows the hand;
+  the left glove keeps its existing mapping.
   Point at a piece and hold all five fingers for more than 200 ms to grab it,
   then tilt to drag it. Release to snap it in place. A grip starting on empty
   space does not grab a piece.
 * Two squeezes shorter than 200 ms within one second select the next of seven
   pieces. The selected piece has a dark blue outline.
-* While holding all five fingers, a positive wrist rotation (gyro Z) turns the
-  piece by 45 degrees. A dominant sideways gesture (gyro X) flips the selected
-  parallelogram. Other pieces cannot be flipped. After a transformation, release
-  before moving again. Gestures have an 800 ms cooldown and must settle below
-  8 degrees/second for 500 ms before repeating.
+* While holding all five fingers, wrist rotation (gyro Z) smoothly turns the
+  piece in either direction, including during dragging. The angle is accumulated
+  from angular velocity, so slow turns also work; speeds below 1 degree/second
+  are ignored as sensor noise. A 700 ms pause smoothly settles the rotation to
+  the nearest 45 degrees; turning again continues from that angle within the
+  same drag. Release to settle and place the piece.
+  A deliberate wrist bend toward or away from you flips the selected
+  parallelogram with a 450 ms mirror animation. The gesture accumulates at least
+  70 degrees around `(gyroY - gyroX) / sqrt(2)`, above 50 degrees/second, and
+  must dominate the other axes. Brief spikes do not flip a piece, and the return
+  movement does not undo a flip. Flips have an 800 ms cooldown; dragging stays
+  available. Other pieces cannot be flipped.
+* Hold **R** to rotate the selected piece clockwise or **E** counterclockwise.
+  Release to smoothly settle to the nearest 45 degrees. A short tap (under
+  150 ms) turns one 45-degree step. These rotation controls are ported from
+  `rehapiano-game-improve` and work without a sensor connection.
 * Changing hands or reconnecting requires calibration again. Missing samples
   stop a move after one second; the connection automatically retries every two
   seconds. Mouse and touch controls remain available without the sensor.
 
 The protocol is JSON `{kind: "sample", adc: [...], imu: {...}}`: five finger
-channels are `adc[1..5]`, gyroscope/Euler values use the original factor of 16,
+channels are `adc[1..5]`, gyroscope values already arrive in degrees/second
+(no further division by 16), Euler input keeps the existing factor of 16,
 and quaternion fields are `quatW`, `quatX`, `quatY`, `quatZ`. Finger pressure uses
 the original thresholds: absolute raw value above 2000 OR value / 128 above 12.
 Euler-only sensors are supported with neutral pitch/roll calibration.
@@ -270,5 +284,4 @@ load(file)
 ```
 (where `file` is the filename of the exported `.js`-File) in a `mongo` shell environment,
 as well as having both Node.js and MongoDB installed.
-
 

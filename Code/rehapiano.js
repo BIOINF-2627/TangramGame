@@ -4,6 +4,9 @@
     const defaults = { WEBSOCKET_URL: "ws://127.0.0.1:5555/ws",
         TENSOMETER_RAW_THRESHOLD: 2000, TENSOMETER_NORM_THRESHOLD: 12, USE_LEFT_HAND: true,
         MOVEMENT_RANGE: 1 };
+    // Rotation-only settings ported from the improved PentominoGame controller.
+    const ROTATE_SPEED_DPS = 180, ROTATE_SETTLE_FACTOR = 2, ROTATE_TAP_MS = 150;
+    const FLIP_ANIMATION_MS = 450;
 
     window.addEventListener("load", async function () {
         const status = document.getElementById("rehapiano-status");
@@ -32,6 +35,10 @@
         let connected = false, calibrated = false, calibrating = true;
         let calibrationStart = null, lastSampleAt = null, eulerNeutral = null;
         let active = 0, startPosition = null, startAnchor = null;
+        let lastPosition = null, rotationAngle = 0, displayedAngle = 0;
+        let animationFrame = null, lastFrameAt = null;
+        let rotationKey = null, rotationKeyStartedAt = null, rotationSettling = false;
+        let flipStartedAt = null;
         let suspended = false;
 
         const point = (x, y) => new Point(new IntAdjoinSqrt2(x, 0), new IntAdjoinSqrt2(y, 0));
@@ -42,6 +49,72 @@
         function hideCursor() {
             const cursor = document.getElementById("rehapiano-cursor");
             if (cursor) cursor.setAttribute("display", "none");
+        }
+
+        function renderRotation() {
+            if (!playing()) return;
+            if (startAnchor) clampPiece(displayedAngle);
+            if (flipStartedAt !== null) {
+                // SVG equivalent of improved PentominoGame's 450 ms rotateY mirror animation.
+                const progress = Math.min(1, Math.max(0, (performance.now() - flipStartedAt) / FLIP_ANIMATION_MS));
+                const scaleX = -Math.cos(Math.PI * progress);
+                const piece = gameOutline[active], center = piece.center();
+                const points = piece.getPoints().map(p => {
+                    p.subtract(center);
+                    p.x.scale(scaleX);
+                    return p.rotate(displayedAngle).add(center);
+                });
+                document.getElementById("piece" + active).setAttribute("points",
+                    points.map(p => p.toFloatX() + ", " + p.toFloatY()).join(" ") + " ");
+            } else if (Math.abs(displayedAngle) < 0.001) updateTanPiece(active);
+            else updateTanPieceRotation(active, displayedAngle);
+        }
+
+        function clampPiece(angle = 0) {
+            const piece = gameOutline[active], center = piece.center();
+            const points = piece.getPoints().map(p => p.subtract(center).rotate(angle).add(center));
+            const xs = points.map(p => p.toFloatX()), ys = points.map(p => p.toFloatY());
+            const dx = Math.max(0, -Math.min(...xs)) + Math.min(0, 90 - Math.max(...xs));
+            const dy = Math.max(0, -Math.min(...ys)) + Math.min(0, 60 - Math.max(...ys));
+            piece.anchor.add(point(dx, dy));
+        }
+
+        function clearRotationPreview() {
+            if (animationFrame !== null) cancelAnimationFrame(animationFrame);
+            animationFrame = lastFrameAt = null;
+            rotationKey = rotationKeyStartedAt = null;
+            rotationSettling = false;
+            flipStartedAt = null;
+            rotationAngle = displayedAngle = 0;
+            if (document.getElementById("piece" + active)) updateTanPiece(active);
+        }
+
+        function animateRotation(time) {
+            animationFrame = null;
+            if (!playing()) { clearRotationPreview(); return; }
+            const elapsed = lastFrameAt === null ? 16 : Math.max(0, time - lastFrameAt);
+            lastFrameAt = time;
+            const dt = Math.min(0.05, elapsed / 1000);
+            if (rotationKey !== null) {
+                const direction = rotationKey === "r" ? 1 : -1;
+                rotationAngle = Math.max(-270, Math.min(270, rotationAngle + direction * ROTATE_SPEED_DPS * dt));
+                displayedAngle = rotationAngle;
+            } else if (rotationSettling) {
+                const difference = rotationAngle - displayedAngle;
+                const step = ROTATE_SPEED_DPS * ROTATE_SETTLE_FACTOR * dt;
+                displayedAngle += Math.sign(difference) * Math.min(Math.abs(difference), step);
+            } else {
+                displayedAngle += (rotationAngle - displayedAngle) * (1 - Math.exp(-elapsed / 45));
+            }
+            if (Math.abs(rotationAngle - displayedAngle) < 0.01) displayedAngle = rotationAngle;
+            if (flipStartedAt !== null && time - flipStartedAt >= FLIP_ANIMATION_MS) flipStartedAt = null;
+            renderRotation();
+            if (rotationKey !== null || displayedAngle !== rotationAngle || flipStartedAt !== null) animationFrame = requestAnimationFrame(animateRotation);
+            else { lastFrameAt = null; rotationSettling = false; }
+        }
+
+        function scheduleRotation() {
+            if (animationFrame === null) animationFrame = requestAnimationFrame(animateRotation);
         }
 
         function updateCursor(position, grip) {
@@ -71,6 +144,7 @@
         }
 
         function highlight() {
+            if (!playing()) clearRotationPreview();
             if (!playing() || !calibrated || calibrating) hideCursor();
             for (let i = 0; i < 7; i++) {
                 const piece = document.getElementById("piece" + i);
@@ -79,15 +153,38 @@
             selection.textContent = playing() && calibrated ? "Selected piece: " + (active + 1) + " / 7" : "";
         }
 
+        function settleRotation() {
+            if (!playing()) return;
+            const piece = gameOutline[active], center = piece.center();
+            const steps = Math.round(rotationAngle / 45);
+            piece.orientation = ((piece.orientation + steps) % numOrientations + numOrientations) % numOrientations;
+            piece.anchor.subtract(center).rotate(steps * 45).add(center);
+            clampPiece();
+            if (steps !== 0) rotations++;
+            // Keep the same visible pose when committing exact 45-degree geometry.
+            displayedAngle -= steps * 45;
+            rotationAngle = 0;
+            rotationSettling = true;
+            renderRotation();
+            scheduleRotation();
+            // Rotation changes the anchor. Continue dragging from this committed pose.
+            if (startAnchor) {
+                startAnchor = piece.anchor.dup();
+                startPosition = lastPosition;
+            }
+        }
+
         function finish() {
             startPosition = null;
             startAnchor = null;
             if (!playing()) return;
+            settleRotation();
             // Reuse exact snapping and victory checks; do not synthesize mouse clicks.
             currentTan = active;
             snapped[active] = false;
             snapToClosePoints();
-            updateTanPiece(active);
+            renderRotation();
+            scheduleRotation();
             currentTan = -1;
             checkSolved();
             highlight();
@@ -95,9 +192,10 @@
 
         const actions = {
             cursor: updateCursor,
-            hideCursor,
-            next() { active = (active + 1) % 7; highlight(); },
+            hideCursor() { clearRotationPreview(); hideCursor(); },
+            next() { clearRotationPreview(); active = (active + 1) % 7; highlight(); },
             begin(position) {
+                clearRotationPreview();
                 const location = cursorPoint(position);
                 let hit = -1;
                 // Later polygons are drawn on top; test their actual shape, including edges.
@@ -110,39 +208,75 @@
                 if (hit === -1) return false;
                 active = hit;
                 startPosition = position;
+                lastPosition = position;
                 startAnchor = gameOutline[active].anchor.dup();
                 translations++;
                 highlight();
                 return true;
             },
             move(position) {
+                lastPosition = position;
                 const piece = gameOutline[active];
                 const delta = point((position.x - startPosition.x) * 45, (position.y - startPosition.y) * 30);
                 piece.anchor = startAnchor.dup().add(delta);
-                // Keep the entire polygon in the SVG's 90 x 60 play area.
-                const points = piece.getPoints();
-                const xs = points.map(p => p.toFloatX()), ys = points.map(p => p.toFloatY());
-                const dx = Math.max(0, -Math.min(...xs)) + Math.min(0, 90 - Math.max(...xs));
-                const dy = Math.max(0, -Math.min(...ys)) + Math.min(0, 60 - Math.max(...ys));
-                piece.anchor.add(point(dx, dy));
-                updateTanPiece(active);
+                // Bounds include the visible rotation while dragging.
+                renderRotation();
             },
-            rotate() {
-                const piece = gameOutline[active], center = piece.center();
-                piece.orientation = (piece.orientation + 1) % numOrientations;
-                piece.anchor.subtract(center).rotate(45).add(center);
-                rotations++;
-                updateTanPiece(active);
+            rotate(angle) {
+                // Do not interrupt the residual settling animation with repeated idle samples.
+                if (angle === 0 && rotationSettling) return true;
+                rotationSettling = false;
+                rotationAngle = angle;
+                scheduleRotation();
                 return true;
             },
             flip() {
                 const piece = gameOutline[active];
                 if (piece.tanType !== 4 && piece.tanType !== 5) return false;
-                flipParallelogram();
+                // Defer victory checks until release, while the rotation preview is active.
+                piece.anchor.add(FlipDirections[5 - piece.tanType][piece.orientation]);
+                piece.tanType = piece.tanType === 4 ? 5 : 4;
+                piece.orientation = piece.orientation === 0 ? 0 : 8 - piece.orientation;
+                if (startAnchor) {
+                    startAnchor = piece.anchor.dup();
+                    startPosition = lastPosition;
+                }
+                flipStartedAt = performance.now();
+                renderRotation();
+                scheduleRotation();
                 return true;
             },
-            finish
+            finish,
+            settleRotation
         };
+
+        function releaseKeyboardRotation() {
+            if (rotationKey === null) return;
+            // A quick tap rotates one Tangram step; a held key snaps to the nearest 45 degrees.
+            if (performance.now() - rotationKeyStartedAt < ROTATE_TAP_MS && Math.round(rotationAngle / 45) === 0) {
+                rotationAngle = rotationKey === "r" ? 45 : -45;
+            }
+            rotationKey = rotationKeyStartedAt = null;
+            input.lastSample = null;
+            finish();
+        }
+
+        window.addEventListener("keydown", event => {
+            const key = event.key.toLowerCase();
+            if ((key !== "r" && key !== "e") || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+            if (event.target && (/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || event.target.isContentEditable)) return;
+            if (!playing() || currentTan !== -1 || input.gripping || rotationKey !== null || rotationSettling ||
+                (connected && !calibrated)) return;
+            event.preventDefault();
+            input.cancel();
+            rotationKey = key;
+            rotationKeyStartedAt = lastFrameAt = performance.now();
+            scheduleRotation();
+        });
+        window.addEventListener("keyup", event => {
+            if (event.key.toLowerCase() === rotationKey) releaseKeyboardRotation();
+        });
+        window.addEventListener("blur", releaseKeyboardRotation);
 
         function requestCalibration() {
             if (input) input.reset();
@@ -210,6 +344,7 @@
             }
             if (eulerNeutral) sample.imu = { ...sample.imu,
                 pitch: sample.imu.pitch - eulerNeutral.pitch, roll: sample.imu.roll - eulerNeutral.roll };
+            if (rotationKey !== null) return;
             input.update(sample, now, calibrated && playing() && currentTan === -1);
             progress.textContent = input.waitForRelease ? "Calibrated. Release your fingers to start." : "Calibrated.";
         }
@@ -242,6 +377,7 @@
         window.addEventListener("tangram-reset", () => {
             // Reset/new puzzle must not finish a move against the replacement geometry.
             startPosition = startAnchor = null;
+            clearRotationPreview();
             input.moving = input.transformed = false;
             input.reset();
             active = 0;
@@ -252,6 +388,7 @@
         document.getElementById("game").addEventListener("touchstart", () => input.cancel(), { capture: true, passive: true });
         window.addEventListener("pagehide", () => {
             suspended = true;
+            input.cancel();
             clearTimeout(reconnectTimer);
             if (socket) socket.close();
         });
