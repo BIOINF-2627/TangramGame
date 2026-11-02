@@ -3,6 +3,48 @@ html {
     min-height: 100%;
 }
 
+#game-settings {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 1rem;
+    margin-top: 1rem;
+    background: #fff;
+    border-radius: 10px;
+    color: #173844;
+}
+
+.game-settings-options { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; }
+#game-difficulty { font: inherit; padding: 0.4rem 0.65rem; color: #173844; border: 1px solid #637b83; border-radius: 6px; }
+.motion-toggle { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
+.motion-toggle input { width: 1.1rem; height: 1.1rem; accent-color: #17647d; }
+#game-settings-description { margin: 0.7rem 0 0; line-height: 1.5; }
+#game-settings :focus-visible { outline: 2px solid #17647d; outline-offset: 3px; }
+svg .motion-label {
+    font-family: Oxygen, sans-serif;
+    font-size: 2px;
+    font-weight: bold;
+    text-anchor: middle;
+    dominant-baseline: central;
+    fill: #173844;
+    stroke: #fff;
+    stroke-width: 0.4px;
+    stroke-linejoin: round;
+    paint-order: stroke;
+    pointer-events: none;
+}
+#hint:disabled { opacity: 0.5; cursor: default; }
+
+#motion-result { box-sizing: border-box; margin-top: 1rem; padding: 1.25rem; background: white; border-radius: 10px; color: #173844; }
+#motion-result[hidden] { display: none; }
+#motion-result h2 { margin: 0 0 0.75rem; font-size: 1.25rem; }
+#motion-result-cards { display: flex; flex-wrap: wrap; gap: 1.5rem; }
+.motion-score-card { flex: 1 1 220px; min-width: 0; }
+.motion-score-card p { line-height: 1.5; margin: 0.35rem 0; }
+.motion-score-hand { font-weight: bold; }
+.motion-score-card .motion-score-value { font-size: 2rem; font-weight: bold; color: #17647d; }
+.motion-score-note { color: #745320; }
+#motion-result-message { line-height: 1.5; margin-bottom: 0; }
+
 #rehapiano-controls {
     width: auto;
     padding: 1rem;

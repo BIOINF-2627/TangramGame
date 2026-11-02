@@ -11,7 +11,60 @@ and game statistics are communicated to a server.
 
 ## RehaPiano controls
 
-Подробное описание endpoint, формата датчиков и обработки управления:
+### Difficulty and Only motion
+
+Use the controls above the board to choose how many pieces remain to place:
+
+* **Easy:** 3 movable pieces; the other 4 are already placed and locked.
+* **Medium:** 5 movable pieces; the other 2 are already placed and locked.
+* **Hard:** all 7 pieces, matching the original game. This is the default.
+
+The complete target silhouette stays the same at every difficulty. Preplaced
+pieces cannot be moved or rotated with the mouse, touch, keyboard or glove.
+Glove selection skips locked pieces; the flip button is hidden when the
+parallelogram is locked. Manual hints cover only the movable pieces.
+
+**Only motion** works with every difficulty. It shows all seven target-piece
+outlines immediately, with matching colors and numbers on the movable pieces.
+The selected piece's target is highlighted. These guides do not count as manual
+hints, and the Hint button is disabled while they are shown.
+
+Changing difficulty or Only motion restarts the same puzzle and resets its
+timer, action counts and manual hints. Reset keeps both settings and restores
+the preplaced pieces and motion guides.
+
+### Movement score
+
+After solving the puzzle, **Movement score** appears below the board with a
+0–100 index for the glove used and the number of assessed movements. If both
+hands were used, each receives its own score. Higher means closer to the usual
+movements in the calibration recordings; this is an experimental index.
+
+The score uses raw gyroscope/ADC measurements captured during the current game,
+after calibration. At least three usable grip movements are needed. Mouse-only
+play, stationary input and insufficient recordings produce an explanatory
+message instead of a numeric score. Showing **Solution** does not award a score.
+Reset, a new puzzle or a difficulty/mode change clears the previous result.
+
+Calculation runs in the browser with `motionScore.js` and `motionWeights.json`;
+no additional server is required. The numerical implementation is checked
+against the offline Python model. Export updated inference weights after refitting:
+
+```sh
+# From bio_inf:
+python3 rehapiano/console/weights_analysis/export_browser_model.py
+python3 rehapiano/console/weights_analysis/verify_browser_score.py
+```
+
+The left-hand model was trained on Easy; the right-hand model on Easy and
+Medium. Other difficulties and movements outside the calibration range are
+marked as approximate in the result.
+
+### Playing with the glove
+
+Текущая версия использует курсор: наклон перемещает указатель, удержание пяти
+пальцев захватывает фигуру под ним, а гироскоп плавно поворачивает выбранную
+фигуру. Подробное описание управления, калибровки, endpoint и данных датчиков:
 [README_REHAPIANO.md](README_REHAPIANO.md).
 
 Serve the `Code` directory over HTTP (the generator uses a Web Worker):
@@ -40,19 +93,34 @@ existing-piece controls in `src/components/PentominoGame.tsx`, with Tangram's
 * Choose Left or Right, hold your hand in its neutral position and squeeze all
   five fingers for 1.3 seconds to calibrate. Release before playing.
 * Tilt the hand with fingers released to move the cursor without moving pieces.
-  The right glove's horizontal axis is mirrored so the cursor follows the hand;
-  the left glove keeps its existing mapping.
+  Small tilts use a continuous noise-suppression curve, so crossing the noise
+  threshold does not jump the cursor. Fractional coordinates are preserved.
+  The cursor is a white ring with a crosshair; its outline turns orange while
+  all five fingers are pressed. It appears in the puzzle after calibration.
+  Gravity-aligned quaternion input uses its horizontal direction directly for
+  both hands and converts vertical input to the board's downward Y axis for
+  both hands. The legacy Euler fallback mirrors X for the right glove and Y
+  for the left glove.
   Point at a piece and hold all five fingers for more than 200 ms to grab it,
   then tilt to drag it. Release to snap it in place. A grip starting on empty
-  space does not grab a piece.
-* Two squeezes shorter than 200 ms within one second select the next of seven
-  pieces. The selected piece has a dark blue outline.
+  space does not grab a piece later in the same hold: release and squeeze again.
+  The hit test uses the cursor position at the start of the squeeze, preserves
+  the grab offset, and selects the topmost polygon if pieces overlap.
+* Point at a piece and hold all five fingers for more than 200 ms to select it.
+  The selected piece has a dark blue outline. Short squeezes do not change the selection.
 * While holding all five fingers, wrist rotation (gyro Z) smoothly turns the
-  piece in either direction, including during dragging. The angle is accumulated
-  from angular velocity, so slow turns also work; speeds below 1 degree/second
-  are ignored as sensor noise. A 700 ms pause smoothly settles the rotation to
+  piece in either direction. To distinguish a turn from ordinary dragging,
+  Z speed must reach 20 degrees/second and exceed the combined X/Y speed by
+  a factor of 1.5 for 80 ms in the same direction. Weaker Z noise does not block
+  dragging. Both the cursor and the piece's center stay fixed while confirming
+  a turn, rotating and settling, including near the board edge. Once confirmed,
+  rotation integrates angular velocity with an 8 degrees/second dead zone.
+  These thresholds are adjustable in `Code/configuration.json` using
+  `ROTATION_START_DPS`, `ROTATION_STOP_DPS`, `ROTATION_CONFIRM_MS` and `ROTATION_DOMINANCE`.
+  A 700 ms pause smoothly settles the rotation to
   the nearest 45 degrees; turning again continues from that angle within the
-  same drag. Release to settle and place the piece.
+  same drag. Dragging resumes from the current hand position without a jump
+  after settling. Release to settle and place the piece.
   A deliberate wrist bend toward or away from you flips the selected
   parallelogram with a 450 ms mirror animation. The gesture accumulates at least
   70 degrees around `(gyroY - gyroX) / sqrt(2)`, above 50 degrees/second, and
@@ -67,14 +135,29 @@ existing-piece controls in `src/components/PentominoGame.tsx`, with Tangram's
   stop a move after one second; the connection automatically retries every two
   seconds. Mouse and touch controls remain available without the sensor.
 
+Quaternion cursor control keeps its axes fixed when the glove is turned like a
+phone between portrait, either landscape orientation, and upside down. At
+calibration, `gravX/Y/Z` establish the vertical direction in the neutral palm
+plane. The palm normal is then projected into that fixed frame, so turning the
+glove does not swap horizontal and vertical cursor movement or dragging. There
+is no need to recalibrate just for such a turn. Missing/invalid gravity falls
+back to gravity derived from the quaternion. If the palm is nearly parallel to
+the floor at calibration, its vertical projection is ambiguous and the original
+deterministic axes are used. Euler-only input keeps its existing mapping.
+
 The protocol is JSON `{kind: "sample", adc: [...], imu: {...}}`: five finger
 channels are `adc[1..5]`, gyroscope values already arrive in degrees/second
 (no further division by 16), Euler input keeps the existing factor of 16,
-and quaternion fields are `quatW`, `quatX`, `quatY`, `quatZ`. Finger pressure uses
+and quaternion fields are `quatW`, `quatX`, `quatY`, `quatZ`. Optional gravity
+fields are `gravX`, `gravY`, `gravZ`; only their direction is used. Finger pressure uses
 the original thresholds: absolute raw value above 2000 OR value / 128 above 12.
 Euler-only sensors are supported with neutral pitch/roll calibration.
 
 Run the sensor-input regression tests with `node --test tests/*.test.cjs`.
+
+The main integration files are `Code/rehapiano.js` (connection, cursor, geometry
+and animations), `Code/rehapianoInput.js` (grips and gestures), and
+`Code/imuController.js` (orientation mapping and filtering).
 
 The following describes which files contain which functionality and which measures
 have to be taken for running the application (this applies to server-side parts

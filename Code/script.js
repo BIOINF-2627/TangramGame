@@ -23,6 +23,125 @@ var rotations;
 var translations;
 var user;
 
+/* Difficulty changes how many pieces remain to place; the full seven-piece
+ * geometry is kept so exact snapping and alternate valid solutions still work. */
+var gameDifficulty = 'hard';
+var onlyMotion = false;
+var difficultyTans = { easy: [0, 2, 5], medium: [0, 1, 2, 5, 6], hard: [0, 1, 2, 3, 4, 5, 6] };
+var movableTans = [0, 1, 2, 3, 4, 5, 6];
+var motionColors = ['#b74624', '#7250a0', '#176c91', '#337743', '#9b4b78', '#956018', '#385bb1'];
+
+var isTanMovable = function (index) {
+    return movableTans.indexOf(index) !== -1;
+};
+
+var nextMovableTan = function (index) {
+    var position = movableTans.indexOf(index);
+    return movableTans[(position + 1) % movableTans.length];
+};
+
+var highlightMotionTarget = function (index) {
+    for (var i = 0; i < 7; i++) {
+        var guide = document.getElementById('motion-target-' + i);
+        if (guide) {
+            guide.setAttribute('stroke', i === index ? '#ffdd57' : '#fff');
+            guide.setAttribute('stroke-width', i === index ? '0.65' : '0.25');
+        }
+    }
+};
+
+var updatePieceLabel = function (index) {
+    var label = document.getElementById('motion-piece-' + index);
+    if (!label) return;
+    var center = gameOutline[index].center();
+    label.setAttribute('x', center.toFloatX());
+    label.setAttribute('y', center.toFloatY());
+};
+
+var addMotionLabel = function (parent, id, center, number) {
+    var label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    label.setAttribute('id', id);
+    label.setAttribute('class', 'motion-label');
+    label.setAttribute('x', center.toFloatX());
+    label.setAttribute('y', center.toFloatY());
+    label.setAttribute('pointer-events', 'none');
+    label.textContent = number;
+    parent.appendChild(label);
+};
+
+var renderMotionHints = function () {
+    if (!onlyMotion) return;
+    var game = document.getElementById('game');
+    var guides = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    guides.setAttribute('id', 'motion-guides');
+    guides.setAttribute('pointer-events', 'none');
+    for (var i = 0; i < 7; i++) {
+        var target = generated[chosen].tans[i];
+        var guide = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+        guide.setAttribute('id', 'motion-target-' + i);
+        guide.setAttribute('points', target.toSVG());
+        guide.setAttribute('fill', motionColors[i]);
+        guide.setAttribute('fill-opacity', '0.18');
+        guide.setAttribute('stroke', '#fff');
+        guide.setAttribute('stroke-width', '0.25');
+        guides.appendChild(guide);
+        addMotionLabel(guides, 'motion-target-label-' + i, target.center(), i + 1);
+    }
+    game.appendChild(guides);
+    var labels = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    labels.setAttribute('id', 'motion-piece-labels');
+    labels.setAttribute('pointer-events', 'none');
+    for (var i = 0; i < movableTans.length; i++) {
+        var index = movableTans[i];
+        addMotionLabel(labels, 'motion-piece-' + index, gameOutline[index].center(), index + 1);
+    }
+    game.appendChild(labels);
+};
+
+var updateGameSettingsDescription = function () {
+    var description = document.getElementById('game-settings-description');
+    if (description) {
+        var fixedCount = 7 - movableTans.length;
+        description.textContent = (gameDifficulty.charAt(0).toUpperCase() + gameDifficulty.slice(1)) +
+            ': place ' + movableTans.length + ' pieces.' +
+            (fixedCount ? ' ' + fixedCount + ' pieces are already placed and locked.' : '') +
+            (onlyMotion ? ' Only motion: match each numbered piece to its numbered outline.' : '') +
+            ' Changing these settings restarts the current puzzle.';
+    }
+    var hintButton = document.getElementById('hint');
+    if (hintButton) hintButton.disabled = onlyMotion || numHints >= hints.length;
+};
+
+var prepareGameSettings = function () {
+    movableTans = difficultyTans[gameDifficulty].slice();
+    snapped = [false, false, false, false, false, false, false];
+    for (var i = 0; i < 7; i++) {
+        if (!isTanMovable(i)) {
+            gameOutline[i] = generated[chosen].tans[i].dup();
+            snapped[i] = true;
+        }
+    }
+    hints = movableTans.slice();
+    numHints = 0;
+    rotations = translations = 0;
+    updateGameSettingsDescription();
+};
+
+/* Rebuild the same puzzle for Reset and setting changes. Reset is dispatched
+ * before replacing geometry so a held grip/keyboard rotation cannot leak in. */
+var restartPuzzle = function () {
+    stopWatch();
+    resetPieces();
+    generated[chosen].toSVGOutline('game');
+    prepareGameSettings();
+    addTangramPieces();
+    renderMotionHints();
+    addFlipButton();
+    addIcons();
+    startWatch();
+    window.dispatchEvent(new CustomEvent('tangram-start'));
+};
+
 
 /* Game logic - compute mouse coordinates */
 var getMouseCoordinates = function (event) {
@@ -71,6 +190,7 @@ var showAction = function (event) {
     if (currentTan != -1 && !('touches' in event)) return;
     var target = ((window.event) ? (event.srcElement) : (event.currentTarget));
     var tanIndex = parseInt(target.id[target.id.length - 1]);
+    if (gameSolved || !isTanMovable(tanIndex)) return;
     var mouse = getMouseCoordinates(event);
     var points = gameOutline[tanIndex].getPoints();
     var rotate = false;
@@ -93,6 +213,7 @@ var showAction = function (event) {
 
 /* Game logic - Check if the tangram has already been solved */
 var checkSolved = function () {
+    if (gameSolved) return;
     var tangramFromPieces = new Tangram(gameOutline);
     /* Outline of the pieces and the chosen tangram have different length or the
      * outline is undefined -> not solved */
@@ -144,6 +265,9 @@ var checkSolved = function () {
     line2.setAttributeNS(null, 'y', '30');
     line2.textContent = "\uf047  " + translations + " and \uf01e  " + rotations;
     watch.appendChild(line2);
+    window.dispatchEvent(new CustomEvent('tangram-complete', {
+        detail: { difficulty: gameDifficulty, onlyMotion: onlyMotion }
+    }));
     /* Send statistics to server */
     sendGame(user, minutes, seconds, numHints, translations, rotations, generated[chosen]);
 };
@@ -160,12 +284,10 @@ var setToSol = function () {
 
 /* Game logic - Display the outline of one tan that has not been displayed before */
 var hint = function () {
+    if (onlyMotion || numHints >= hints.length || gameSolved) return;
     /* Give hints in random order */
     if (numHints === 0) {
         hints = shuffleArray(hints);
-    }
-    if (numHints > 6) {
-        return;
     }
     /* Display outline */
     var shape = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
@@ -174,14 +296,16 @@ var hint = function () {
     shape.setAttributeNS(null, "stroke", "#E9E9E9");
     shape.setAttributeNS(null, "stroke-width", "0.12");
     shape.setAttributeNS(null, "class", "hint");
+    shape.setAttributeNS(null, "pointer-events", "none");
     document.getElementById("game").appendChild(shape);
     numHints++;
+    updateGameSettingsDescription();
 };
 
 /* Game logic - After a tan has been placed, snap to either other tans or the
  * outline of the tangram to be solved */
 var snapToClosePoints = function () {
-    if (currentTan === -1) {
+    if (currentTan === -1 || !isTanMovable(currentTan)) {
         return;
     }
     var tanPoints = gameOutline[currentTan].getPoints();
@@ -284,6 +408,7 @@ var updateTanPiece = function (tanIndex) {
     var tanId = "piece" + tanIndex;
     var tan = document.getElementById(tanId);
     tan.setAttributeNS(null, "points", gameOutline[tanIndex].toSVG());
+    updatePieceLabel(tanIndex);
 };
 
 /* Game logic - Update the svg of the tan with the given index during rotation,
@@ -305,6 +430,7 @@ var updateTanPieceRotation = function (tanIndex, angle) {
         pointsString += points[pointId].toFloatX() + ", " + points[pointId].toFloatY() + " ";
     }
     tan.setAttributeNS(null, "points", pointsString);
+    updatePieceLabel(tanIndex);
 };
 
 /* Game logic - Increase the orientation of the tan for which the event fired, if
@@ -312,6 +438,7 @@ var updateTanPieceRotation = function (tanIndex, angle) {
 var rotateTan = function (event) {
     var target = ((window.event) ? (event.srcElement) : (event.currentTarget));
     var tanIndex = parseInt(target.id[target.id.length - 1]);
+    if (gameSolved || !isTanMovable(tanIndex)) return;
     // console.log("clicked: " + tanIndex);
     var mouse = getMouseCoordinates(event);
     var mouseMove = lastMouse.dup().subtract(mouse);
@@ -329,6 +456,8 @@ var rotateTan = function (event) {
 var selectTan = function (event) {
     var target = ((window.event) ? (event.srcElement) : (event.currentTarget));
     var tanIndex = parseInt(target.id[target.id.length - 1]);
+    if (gameSolved || !isTanMovable(tanIndex)) return;
+    highlightMotionTarget(tanIndex);
     /* Show that this tan is active by "removing" border */
     document.getElementById("piece" + tanIndex).setAttributeNS(null, "stroke", "#FF9900");
     //console.log("selected: " + tanIndex);
@@ -417,8 +546,11 @@ var addTangramPieces = function () {
         shape.setAttributeNS(null, "id", id);
         shape.setAttributeNS(null, "class", "tan");
         shape.setAttributeNS(null, "points", gameOutline[tanIndex].toSVG());
-        shape.setAttributeNS(null, "fill", '#FF9900');
-        shape.setAttributeNS(null, "opacity", "0.8");
+        var movable = isTanMovable(tanIndex);
+        shape.setAttributeNS(null, "fill", movable ? (onlyMotion ? motionColors[tanIndex] : '#FF9900') : '#637b83');
+        shape.setAttributeNS(null, "opacity", movable ? "0.8" : "1");
+        shape.setAttributeNS(null, "data-locked", String(!movable));
+        shape.setAttributeNS(null, "pointer-events", movable ? "auto" : "none");
         shape.setAttributeNS(null, "stroke", "#E9E9E9");
         shape.setAttributeNS(null, "stroke-width", "0.3");
         document.getElementById("game").appendChild(shape);
@@ -446,12 +578,13 @@ var addTangramPieces = function () {
             moveTan(event);
         });
     }
-    document.getElementById("game").addEventListener('mousemove', moveTan);
-    document.getElementById("game").addEventListener('mouseup', deselectTan);
+    // Assign the board handlers once even when a settings change rebuilds pieces.
+    document.getElementById("game").onmousemove = moveTan;
+    document.getElementById("game").onmouseup = deselectTan;
     /* Prevent other touch events on game (that are not inside a tan */
-    document.getElementById("game").addEventListener('touchmove', function (event) {
+    document.getElementById("game").ontouchmove = function (event) {
         event.preventDefault();
-    });
+    };
 };
 
 /* Game logic - Add icons for showing current action and watch */
@@ -488,6 +621,7 @@ var addIcons = function () {
 var addFlipButton = function () {
     var button = document.createElementNS("http://www.w3.org/2000/svg", "g");
     button.setAttributeNS(null, "class", "flip");
+    if (!isTanMovable(6)) button.setAttributeNS(null, 'display', 'none');
     button.setAttributeNS(null, "transform", "translate (" + 70.5 + ", " + 52.5 + ")" + "scale(" + 0.3 + "," + 0.3 + ")");
     var background = document.createElementNS("http://www.w3.org/2000/svg", "rect");
     background.setAttributeNS(null, "x", "10.5");
@@ -537,6 +671,7 @@ var addFlipButton = function () {
 
 /* Game logic - flip parallelogram (triggered by click on button) */
 var flipParallelogram = function () {
+    if (gameSolved || !isTanMovable(6)) return;
     /* Parallelogram has index 6, (5 - tan type) is 0 or 1*/
     gameOutline[6].anchor = gameOutline[6].anchor.add(FlipDirections[5 - gameOutline[6].tanType][gameOutline[6].orientation]);
     gameOutline[6].tanType = gameOutline[6].tanType === 4 ? 5 : 4;
@@ -621,6 +756,23 @@ var startGenerator = function () {
 
 window.onload = function () {
     user = new Date().getTime();
+    var difficultySelect = document.getElementById('game-difficulty');
+    var motionToggle = document.getElementById('game-only-motion');
+    var settingsChanged = function () {
+        gameDifficulty = Object.prototype.hasOwnProperty.call(difficultyTans, difficultySelect.value) ?
+            difficultySelect.value : 'hard';
+        onlyMotion = motionToggle.checked;
+        movableTans = difficultyTans[gameDifficulty].slice();
+        hints = movableTans.slice();
+        numHints = 0;
+        if (document.getElementById('game').style.display === 'block' && generated[chosen]) restartPuzzle();
+        else updateGameSettingsDescription();
+    };
+    difficultySelect.value = gameDifficulty;
+    motionToggle.checked = onlyMotion;
+    difficultySelect.addEventListener('change', settingsChanged);
+    motionToggle.addEventListener('change', settingsChanged);
+    updateGameSettingsDescription();
     /* Provide fallBack if Workers or inline SVG are not supported */
     if (typeof SVGRect === "undefined" || !window.Worker) {
         /* Show Browser fallback PNG */
@@ -651,20 +803,11 @@ window.onload = function () {
                 return;
             }
             chosen = parseInt(sourceId[sourceId.length - 1]);
-            generated[chosen].toSVGOutline("game");
-            console.log(JSON.stringify(generated[chosen].tans));
-            //generated[chosen].toSVGTans("game");
             document.getElementById("game").style.display = "block";
             document.getElementById("loadParagraph").style.display = 'none';
             document.getElementById("chooseParagraph").style.display = 'none';
             document.getElementById("gameParagraph").style.display = 'block';
-            addTangramPieces();
-            addFlipButton();
-            addIcons();
-            rotations = 0;
-            translations = 0;
-            startWatch();
-            window.dispatchEvent(new CustomEvent("tangram-start"));
+            restartPuzzle();
             /* Send choice to server */
             sendChoice(user, chosen, generated.slice(0, 6));
         });
@@ -702,32 +845,7 @@ window.onload = function () {
     });
 
     document.getElementById("set").addEventListener('click', function () {
-        /* Reset everything */
-        resetPieces();
-        for (var tanIndex = 0; tanIndex < gameOutline.length; tanIndex++) {
-            updateTanPiece(tanIndex);
-        }
-        rotations = 0;
-        translations = 0;
-        hints = [0, 1, 2, 3, 4, 5, 6];
-        numHints = 0;
-        snapped = [false, false, false, false, false, false, false];
-        var watch = document.getElementById("watch");
-        while (watch.firstChild) {
-            watch.removeChild(watch.firstChild);
-        }
-        var hintElements = document.getElementsByClassName("hint");
-        while (hintElements.length > 0) {
-            hintElements[0].parentNode.removeChild(hintElements[0]);
-        }
-        watch.setAttributeNS(null, "x", "3");
-        watch.setAttributeNS(null, "y", "58.5");
-        startWatch();
-        var tangramPieces = document.getElementsByClassName("tan");
-        for (var tanIndex = 0; tanIndex < tangramPieces.length; tanIndex++) {
-            tangramPieces[tanIndex].setAttributeNS(null, "fill", "#FF9900");
-            tangramPieces[tanIndex].setAttributeNS(null, "opacity", "0.8");
-        }
+        restartPuzzle();
     });
 
     document.getElementById("hint").addEventListener('click', function () {

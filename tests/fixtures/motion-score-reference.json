@@ -1,0 +1,112 @@
+{
+  "settings": {
+    "sampling_hz": 125.0,
+    "finger_threshold_abs_adc": 1536.0,
+    "grip_gap_merge_s": 0.04,
+    "grip_start_trim_s": 0.2,
+    "min_episode_s": 0.4,
+    "max_episode_s": 8.0,
+    "max_sample_gap_s": 0.1,
+    "min_mean_angular_speed_dps": 3.0,
+    "sparc_cutoff_hz": 10.0,
+    "sparc_amplitude_threshold": 0.05,
+    "sparc_padding_level": 4,
+    "power_band_hz": [
+      0.5,
+      12.0
+    ],
+    "high_frequency_band_hz": [
+      4.0,
+      12.0
+    ],
+    "minimum_episodes_per_recording": 3,
+    "ridge_penalty": 1.0
+  },
+  "cases": [
+    {
+      "spec": {
+        "count": 87,
+        "ripple": 0.35,
+        "frequency_hz": 7.0,
+        "phase": 0.3
+      },
+      "features": {
+        "spectral_roughness": 1.76688785833225,
+        "high_frequency_fraction": 0.2613066552350227
+      }
+    },
+    {
+      "spec": {
+        "count": 128,
+        "ripple": 0.35,
+        "frequency_hz": 7.0,
+        "phase": 0.3
+      },
+      "features": {
+        "spectral_roughness": 1.8555775927139755,
+        "high_frequency_fraction": 0.2744048682823432
+      }
+    },
+    {
+      "spec": {
+        "count": 173,
+        "ripple": 0.35,
+        "frequency_hz": 7.0,
+        "phase": 0.3
+      },
+      "features": {
+        "spectral_roughness": 1.9291869719522323,
+        "high_frequency_fraction": 0.298732159206236
+      }
+    },
+    {
+      "spec": {
+        "count": 256,
+        "ripple": 0.35,
+        "frequency_hz": 7.0,
+        "phase": 0.3
+      },
+      "features": {
+        "spectral_roughness": 2.008877414866574,
+        "high_frequency_fraction": 0.3677035281430766
+      }
+    },
+    {
+      "spec": {
+        "count": 375,
+        "ripple": 0.35,
+        "frequency_hz": 7.0,
+        "phase": 0.3
+      },
+      "features": {
+        "spectral_roughness": 2.0794496071519184,
+        "high_frequency_fraction": 0.46278541423085245
+      }
+    },
+    {
+      "spec": {
+        "count": 1000,
+        "ripple": 0.35,
+        "frequency_hz": 7.0,
+        "phase": 0.3
+      },
+      "features": {
+        "spectral_roughness": 2.229184638012579,
+        "high_frequency_fraction": 0.8645151014657996
+      }
+    }
+  ],
+  "track": {
+    "spec": {
+      "count": 720,
+      "cycle_samples": 240,
+      "grip_samples": 170,
+      "jitter_s": 0.0002
+    },
+    "episodes": 3,
+    "features": {
+      "spectral_roughness": 1.898743199621217,
+      "high_frequency_fraction": 0.27087664531112965
+    }
+  }
+}

@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "source_sha256": "bc006afa1e4550324928f7abb0d0ce820938cca174c2849c14ceebd37396481a",
+  "settings": {
+    "sampling_hz": 125.0,
+    "finger_threshold_abs_adc": 1536.0,
+    "grip_gap_merge_s": 0.04,
+    "grip_start_trim_s": 0.2,
+    "min_episode_s": 0.4,
+    "max_episode_s": 8.0,
+    "max_sample_gap_s": 0.1,
+    "min_mean_angular_speed_dps": 3.0,
+    "sparc_cutoff_hz": 10.0,
+    "sparc_amplitude_threshold": 0.05,
+    "sparc_padding_level": 4,
+    "power_band_hz": [
+      0.5,
+      12.0
+    ],
+    "high_frequency_band_hz": [
+      4.0,
+      12.0
+    ],
+    "minimum_episodes_per_recording": 3,
+    "ridge_penalty": 1.0
+  },
+  "models": {
+    "left": {
+      "feature_names": [
+        "spectral_roughness",
+        "high_frequency_fraction"
+      ],
+      "mean": [
+        2.338693345492977,
+        0.34125939280094136
+      ],
+      "scale": [
+        0.22159580382014396,
+        0.13928332576713204
+      ],
+      "intercept": -0.0008345712809979399,
+      "coefficients": [
+        -0.2597495405869383,
+        -0.2982858720525266
+      ],
+      "training_difficulties": [
+        "easy"
+      ],
+      "training_episode_min": 9,
+      "training_feature_min": [
+        1.9347692024733476,
+        0.20183588868616317
+      ],
+      "training_feature_max": [
+        2.594502848776992,
+        0.5544381806678993
+      ]
+    },
+    "right": {
+      "feature_names": [
+        "spectral_roughness",
+        "high_frequency_fraction"
+      ],
+      "mean": [
+        2.313340818220087,
+        0.33721141881927424
+      ],
+      "scale": [
+        0.23497204132199628,
+        0.12567375146225523
+      ],
+      "intercept": 0.0019634476206195116,
+      "coefficients": [
+        -0.25193030999672733,
+        -0.31587089734869367
+      ],
+      "training_difficulties": [
+        "easy",
+        "medium"
+      ],
+      "training_episode_min": 8,
+      "training_feature_min": [
+        1.922355269264766,
+        0.12154165700501343
+      ],
+      "training_feature_max": [
+        2.7478471534954334,
+        0.5083419470802033
+      ]
+    }
+  }
+}

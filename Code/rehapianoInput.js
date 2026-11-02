@@ -1,14 +1,22 @@
-/* Grip/hold, double-tap and continuous wrist rotation for RehaPiano. */
+/* Cursor-based grip/hold and continuous wrist rotation for RehaPiano. */
 (function () {
     "use strict";
     // Flip gesture from improved PentominoGame, using the sensor's diagonal X/Y axis.
     const FLIP_STEP_DEG = 70, FLIP_DEADZONE_DPS = 50, FLIP_DOMINANCE = 1.6, FLIP_IDLE_RESET_MS = 400;
+    const ROTATION_DEFAULTS = { ROTATION_START_DPS: 20, ROTATION_STOP_DPS: 8,
+        ROTATION_CONFIRM_MS: 80, ROTATION_DOMINANCE: 1.5 };
 
     class RehaPianoInput {
         constructor(controller, actions, config) {
             this.controller = controller;
             this.actions = actions;
             this.config = config;
+            this.rotationConfig = {};
+            for (const [key, fallback] of Object.entries(ROTATION_DEFAULTS)) {
+                this.rotationConfig[key] = Number.isFinite(config[key]) && config[key] > 0 ? config[key] : fallback;
+            }
+            this.rotationConfig.ROTATION_STOP_DPS = Math.min(this.rotationConfig.ROTATION_STOP_DPS,
+                this.rotationConfig.ROTATION_START_DPS);
             this.reset();
         }
 
@@ -29,9 +37,12 @@
             this.rotationDegrees = 0;
             this.previousRotationRate = 0;
             this.rotationActiveAt = null;
+            this.rotationCandidateAt = null;
+            this.rotationCandidateDegrees = 0;
+            this.cursorPosition = null;
+            this.cursorOffset = { x: 0, y: 0 };
             this.flipDegrees = 0;
             this.flipActiveAt = null;
-            this.tapAt = null;
             this.waitForRelease = true;
         }
 
@@ -48,6 +59,12 @@
                     if (!Number.isFinite(payload.imu[key])) return null;
                     imu[key] = payload.imu[key];
                 }
+            }
+            // Gravity is optional: incomplete/invalid vectors must not discard
+            // otherwise valid quaternion or legacy Euler samples.
+            const gravity = [payload.imu.gravX, payload.imu.gravY, payload.imu.gravZ];
+            if (gravity.every(Number.isFinite)) {
+                [imu.gravX, imu.gravY, imu.gravZ] = gravity;
             }
             const quaternion = [imu.quatW, imu.quatX, imu.quatY, imu.quatZ];
             const hasQuaternion = quaternion.every(Number.isFinite);
@@ -66,15 +83,45 @@
                 Math.abs(value) / 128 > this.config.TENSOMETER_NORM_THRESHOLD);
         }
 
+        updateRotation(imu, now, dt, grip) {
+            const settings = this.rotationConfig;
+            const rate = Math.abs(imu.gyroZ_dps) >= settings.ROTATION_STOP_DPS ? imu.gyroZ_dps : 0;
+            if (this.rotationActiveAt !== null) {
+                this.rotationDegrees += (this.previousRotationRate + rate) * 0.5 * dt;
+                this.previousRotationRate = rate;
+                if (rate !== 0) this.rotationActiveAt = now;
+                return;
+            }
+            // Ordinary X/Y tilt and incidental Z noise must remain translation gestures.
+            const deliberate = grip && Math.abs(rate) >= settings.ROTATION_START_DPS &&
+                Math.abs(rate) >= settings.ROTATION_DOMINANCE * Math.hypot(imu.gyroX_dps, imu.gyroY_dps);
+            if (!deliberate) {
+                this.rotationCandidateAt = null;
+                this.rotationCandidateDegrees = 0;
+                this.previousRotationRate = 0;
+                return;
+            }
+            if (this.rotationCandidateAt === null || Math.sign(rate) !== Math.sign(this.previousRotationRate)) {
+                this.rotationCandidateAt = now;
+                this.rotationCandidateDegrees = 0;
+            } else {
+                this.rotationCandidateDegrees += (this.previousRotationRate + rate) * 0.5 * dt;
+            }
+            this.previousRotationRate = rate;
+            if (now - this.rotationCandidateAt >= settings.ROTATION_CONFIRM_MS) {
+                this.rotationDegrees = this.rotationCandidateDegrees;
+                this.rotationActiveAt = now;
+                this.rotationCandidateAt = null;
+            }
+        }
+
         update(sample, now, ready) {
             const dt = this.lastSample === null ? 0 : Math.max(0, (now - this.lastSample) / 1000);
             this.lastSample = now;
             const out = this.controller.update({ ...sample, ts: now }, dt);
             const grip = this.allPressed(sample);
-            // Integrate angular velocity, so slow and fast turns through the same angle match.
             const imu = this.controller.normalize(sample.imu);
             const rawRotationRate = imu.gyroZ_dps;
-            const rotationRate = Math.abs(rawRotationRate) >= 1 ? rawRotationRate : 0;
             if (!ready) {
                 this.cancel();
                 return;
@@ -83,46 +130,58 @@
                 if (grip) return;
                 this.waitForRelease = false;
             }
-            // Match improved PentominoGame: invert right-hand X and left-hand Y.
-            const position = {
-                x: this.config.USE_LEFT_HAND ? out.posNorm.x : -out.posNorm.x,
-                y: this.config.USE_LEFT_HAND ? -out.posNorm.y : out.posNorm.y
+            // Quaternion tilt is already expressed in the gravity-aligned
+            // screen frame; the old right-hand X mirror would reverse it again.
+            // Keep that mirror only for the legacy device-axis Euler fallback.
+            const mirrorLegacyX = !this.config.USE_LEFT_HAND && !imu.quat;
+            // SVG Y increases downward. Gravity-aligned vertical input needs
+            // this conversion for both hands, not just the left glove.
+            const invertY = this.config.USE_LEFT_HAND || !!imu.quat;
+            const rawPosition = {
+                x: mirrorLegacyX ? -out.posNorm.x : out.posNorm.x,
+                y: invertY ? -out.posNorm.y : out.posNorm.y
             };
-            if (this.actions.cursor) this.actions.cursor(position, grip);
-            if (grip && !this.gripping) {
+            const startingGrip = grip && !this.gripping;
+            if (startingGrip) {
                 this.gripping = true;
                 this.gripAt = now;
-                this.gripPosition = position;
                 this.transformed = false;
                 this.flipDirection = 0;
                 this.flipDegrees = 0;
                 this.flipActiveAt = null;
                 this.moveAttempted = false;
                 this.rotationDegrees = 0;
-                this.previousRotationRate = rotationRate;
-                this.rotationActiveAt = rotationRate !== 0 ? now : null;
-            } else if (this.gripping) {
-                this.rotationDegrees += (this.previousRotationRate + rotationRate) * 0.5 * dt;
-                this.previousRotationRate = rotationRate;
-                if (rotationRate !== 0) this.rotationActiveAt = now;
+                this.previousRotationRate = 0;
+                this.rotationActiveAt = null;
+                this.rotationCandidateAt = null;
+                this.rotationCandidateDegrees = 0;
             }
+            if (this.gripping) this.updateRotation(imu, now, startingGrip ? 0 : dt, grip);
+            // Freeze both cursor and piece from the first above-threshold sample,
+            // including confirmation, the wrist pause and the settling animation.
+            const rotating = this.rotationCandidateAt !== null || this.rotationActiveAt !== null ||
+                !!(this.actions.isRotationSettling && this.actions.isRotationSettling());
+            if (rotating && this.cursorPosition) {
+                this.cursorOffset = { x: this.cursorPosition.x - rawPosition.x,
+                    y: this.cursorPosition.y - rawPosition.y };
+            }
+            const position = rotating && this.cursorPosition ? { ...this.cursorPosition } : {
+                x: Math.max(-1, Math.min(1, rawPosition.x + this.cursorOffset.x)),
+                y: Math.max(-1, Math.min(1, rawPosition.y + this.cursorOffset.y))
+            };
+            this.cursorPosition = position;
+            if (startingGrip) this.gripPosition = position;
+            if (this.actions.cursor) this.actions.cursor(position, grip);
             if (!grip && this.gripping) {
-                const duration = now - this.gripAt;
                 if (this.moving || this.transformed) {
                     if (this.transformed || Math.abs(this.rotationDegrees) > 0.01) this.actions.rotate(this.rotationDegrees);
                     this.actions.finish();
-                    this.tapAt = null;
-                } else if (duration < 200) {
-                    const distance = Math.abs(position.x - this.gripPosition.x) + Math.abs(position.y - this.gripPosition.y);
-                    if (this.tapAt !== null && now - this.tapAt <= 1000 &&
-                        (distance <= 2 / (this.controller.gridSize - 1) || now - this.tapAt <= 300)) {
-                        this.actions.next();
-                        this.tapAt = null;
-                    } else this.tapAt = now;
-                } else this.tapAt = null;
+                }
                 this.gripping = false;
                 this.moving = false;
                 this.transformed = false;
+                this.rotationActiveAt = this.rotationCandidateAt = null;
+                this.rotationDegrees = this.previousRotationRate = 0;
                 return;
             }
             if (!grip) return;
@@ -131,21 +190,25 @@
                 if (!this.moveAttempted) {
                     this.moveAttempted = true;
                     this.moving = this.actions.begin(this.gripPosition) !== false;
-                    this.tapAt = null;
                 }
-                if (this.moving) this.actions.move(position);
+                if (this.moving) {
+                    if (rotating) {
+                        // Discard tilt changes during rotation so dragging resumes without a jump.
+                        if (this.actions.rebaseMove) this.actions.rebaseMove(position);
+                    } else this.actions.move(position);
+                }
                 if (Math.abs(this.rotationDegrees) > 0.01 && this.actions.rotate(this.rotationDegrees) !== false) {
                     this.transformed = true;
-                    this.tapAt = null;
                 } else if (this.transformed) {
                     // Returning the wrist to its starting angle also updates the preview.
                     this.actions.rotate(this.rotationDegrees);
                 }
                 // Ported from PentominoGame's wrist rotation: settle after a 700 ms pause.
-                // Keep the current drag alive; only restart the rotation accumulator.
-                if (this.rotationActiveAt !== null && now - this.rotationActiveAt > 700 &&
-                    Math.abs(this.rotationDegrees) > 0.01 && this.actions.settleRotation) {
-                    this.actions.settleRotation();
+                // Keep the current drag alive and unlock movement after the preview settles.
+                if (this.rotationActiveAt !== null && now - this.rotationActiveAt > 700) {
+                    if (Math.abs(this.rotationDegrees) > 0.01 && this.actions.settleRotation) {
+                        this.actions.settleRotation();
+                    }
                     this.rotationDegrees = 0;
                     this.previousRotationRate = 0;
                     this.rotationActiveAt = null;
@@ -174,7 +237,6 @@
                     this.flipDirection = direction;
                     this.lastGesture = now;
                     this.transformed = true;
-                    this.tapAt = null;
                 }
             }
         }

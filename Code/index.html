@@ -25,7 +25,9 @@
     <script src="script.js"></script>
     <script src="imuController.js"></script>
     <script src="rehapianoInput.js"></script>
+    <script src="motionScore.js"></script>
     <script src="rehapiano.js"></script>
+    <script src="motionScoreUI.js"></script>
 </head>
 <body>
 <header>
@@ -34,6 +36,21 @@
 
 <!--Actual content, shapes and game goes here-->
 <section id="content">
+    <section id="game-settings" aria-label="Game settings">
+        <div class="game-settings-options">
+            <label for="game-difficulty">Difficulty</label>
+            <select id="game-difficulty" aria-describedby="game-settings-description">
+                <option value="easy">Easy — 3 pieces</option>
+                <option value="medium">Medium — 5 pieces</option>
+                <option value="hard" selected>Hard — 7 pieces</option>
+            </select>
+            <label class="motion-toggle" for="game-only-motion">
+                <input id="game-only-motion" type="checkbox" aria-describedby="game-settings-description">
+                Only motion
+            </label>
+        </div>
+        <p id="game-settings-description" role="status">Hard: place 7 pieces. Changing these settings restarts the current puzzle.</p>
+    </section>
     <section id="rehapiano-controls" aria-label="RehaPiano controller">
         <span id="rehapiano-status" role="status">RehaPiano disconnected</span>
         <label for="rehapiano-hand">Hand:</label>
@@ -43,7 +60,7 @@
         <p id="rehapiano-progress" role="status"></p>
         <p>Tilt your hand with fingers released to move the cursor. Point at a piece,
             hold all five fingers and tilt to drag it.
-            Two quick squeezes select the next piece. While squeezing, turn your wrist slowly
+            While squeezing, turn your wrist slowly
             or quickly to rotate smoothly while dragging, or tilt sideways to flip the parallelogram.
             Release to snap the rotation to the nearest 45° and the piece into place.</p>
     </section>
@@ -96,6 +113,11 @@
         </noscript>
     </div>
     <div class="clear"></div>
+    <section id="motion-result" aria-labelledby="motion-result-title" aria-live="polite" hidden>
+        <h2 id="motion-result-title">Movement score</h2>
+        <div id="motion-result-cards"></div>
+        <p id="motion-result-message" role="status"></p>
+    </section>
     <div id="buttons">
         <button id=generate><i class="fa fa-repeat"></i><span class=buttonText>  Regenerate</span>
         </button>

@@ -3,6 +3,12 @@
 function ema(prev, cur, alpha) {
     return prev + alpha * (cur - prev);
 }
+function softDeadzone(value, threshold) {
+    // Continuous at zero and at the noise threshold: small tilts never jump
+    // from zero to a full-sized displacement as they did with a hard cutoff.
+    if (threshold <= 0) return value;
+    return value * Math.abs(value) / (Math.abs(value) + threshold);
+}
 function quatConjugate(q) {
     return { w: q.w, x: -q.x, y: -q.y, z: -q.z };
 }
@@ -19,6 +25,11 @@ function rotateVecByQuat(q, v) {
     const tmp = quatMultiply(q, qv);
     const res = quatMultiply(tmp, quatConjugate(q));
     return [res.x, res.y, res.z];
+}
+function unitVector(values) {
+    if (!Array.isArray(values) || values.length !== 3 || !values.every(Number.isFinite)) return null;
+    const length = Math.hypot(...values);
+    return length > 1e-6 ? values.map(value => value / length) : null;
 }
 class SingleIMUController {
     constructor() {
@@ -51,6 +62,9 @@ class SingleIMUController {
         this.gyroReleaseTimeMs = 500; // ms - ako dlho musí byť pod thresholdom
         // quaternion calibration: neutral pose
         this.qNeutralInv = null;
+        // Screen-down in the neutral palm plane. A phone-like wrist turn must
+        // not rotate these reference axes along with the current sensor axes.
+        this.screenDown = [-1, 0];
         // tuning
         this.alphaOrient = 0.18;
         this.deadzoneDeg = 3;
@@ -69,8 +83,20 @@ class SingleIMUController {
         this.releaseThreshold = 0.25;
         this.gripActive = false;
     }
-    calibrateNeutral(qCurrent) {
-        this.qNeutralInv = quatConjugate(qCurrent);
+    calibrateNeutral(qCurrent, gravity) {
+        const length = Math.hypot(qCurrent.w, qCurrent.x, qCurrent.y, qCurrent.z);
+        if (!Number.isFinite(length) || length < 1e-6) return;
+        const q = { w: qCurrent.w / length, x: qCurrent.x / length,
+            y: qCurrent.y / length, z: qCurrent.z / length };
+        this.qNeutralInv = quatConjugate(q);
+        // gravX/Y/Z are gravity in device coordinates. If not supplied, the
+        // orientation quaternion gives the same direction (world gravity +Z).
+        const down = unitVector(gravity) || rotateVecByQuat(this.qNeutralInv, [0, 0, 1]);
+        const projectedLength = Math.hypot(down[0], down[1]);
+        // Near a face-up/down palm, gravity has no reliable direction in its
+        // plane. Keep deterministic legacy axes rather than amplify tiny noise.
+        this.screenDown = projectedLength > 0.15 ?
+            [down[0] / projectedLength, down[1] / projectedLength] : [-1, 0];
     }
     normalize(raw) {
         var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o;
@@ -124,18 +150,16 @@ class SingleIMUController {
             if (this.qNeutralInv) {
                 q = quatMultiply(this.qNeutralInv, q);
             }
-            // To find tilt, rotate the world "up" vector by the INVERSE of device orientation
-            // This tells us which way "up" points in the device's local frame
-            const qInv = quatConjugate(q);
-            const worldUp = [0, 0, 1]; // world frame: Z is up
-            const deviceUp = rotateVecByQuat(qInv, worldUp);
-            // deviceUp now shows where world-up points in device coordinates
-            // If device tilts right, deviceUp.y becomes negative (up is to the left in device frame)
-            // If device tilts forward, deviceUp.x becomes negative (up is behind in device frame)
-            // Apply small deadzone to suppress noise
+            // Track the palm normal in the FIXED neutral frame, rather than
+            // expressing an up vector in the moving device frame. Rotating the
+            // glove like a phone (local Z) leaves its normal unchanged, even
+            // when that turn follows a tilt. Project onto gravity-aligned axes
+            // captured at calibration so portrait/landscape never swap X/Y.
+            const normal = rotateVecByQuat(q, [0, 0, 1]);
+            const [downX, downY] = this.screenDown;
             const dz = this.tiltDeadzone;
-            const upX = Math.abs(deviceUp[1]) < dz ? 0 : deviceUp[1]; // horizontal
-            const upY = Math.abs(deviceUp[0]) < dz ? 0 : deviceUp[0]; // vertical
+            const upX = softDeadzone(-downY * normal[0] + downX * normal[1], dz);
+            const upY = softDeadzone(downX * normal[0] + downY * normal[1], dz);
             // Clamp and shape: scale by tiltClamp (smaller -> more sensitive), then tanh with tiltGain
             const sx = upX / this.tiltClamp;
             const sy = upY / this.tiltClamp;
@@ -146,8 +170,8 @@ class SingleIMUController {
         }
         else {
             // Fallback: use pitch/roll (Euler-based) if no quat
-            const pitch = Math.abs(this.fPitch) < this.deadzoneDeg ? 0 : this.fPitch;
-            const roll = Math.abs(this.fRoll) < this.deadzoneDeg ? 0 : this.fRoll;
+            const pitch = softDeadzone(this.fPitch, this.deadzoneDeg);
+            const roll = softDeadzone(this.fRoll, this.deadzoneDeg);
             const normTilt = (v) => {
                 const c = Math.max(-1, Math.min(1, v / this.maxTiltDeg));
                 return Math.sign(c) * Math.pow(Math.abs(c), 3);

@@ -53,7 +53,6 @@
 
         function renderRotation() {
             if (!playing()) return;
-            if (startAnchor) clampPiece(displayedAngle);
             if (flipStartedAt !== null) {
                 // SVG equivalent of improved PentominoGame's 450 ms rotateY mirror animation.
                 const progress = Math.min(1, Math.max(0, (performance.now() - flipStartedAt) / FLIP_ANIMATION_MS));
@@ -144,13 +143,16 @@
         }
 
         function highlight() {
+            if (!isTanMovable(active)) active = nextMovableTan(active);
             if (!playing()) clearRotationPreview();
             if (!playing() || !calibrated || calibrating) hideCursor();
             for (let i = 0; i < 7; i++) {
                 const piece = document.getElementById("piece" + i);
-                if (piece) piece.setAttribute("stroke", i === active && calibrated && !calibrating ? "#17647d" : "#E9E9E9");
+                if (piece) piece.setAttribute("stroke", isTanMovable(i) && i === active && calibrated && !calibrating ? "#17647d" : "#E9E9E9");
             }
-            selection.textContent = playing() && calibrated ? "Selected piece: " + (active + 1) + " / 7" : "";
+            selection.textContent = playing() && calibrated ? "Selected piece: " + (active + 1) +
+                (movableTans.length === 7 ? " / 7" : " (" + (movableTans.indexOf(active) + 1) + " / " + movableTans.length + " movable)") : "";
+            highlightMotionTarget(active);
         }
 
         function settleRotation() {
@@ -159,7 +161,6 @@
             const steps = Math.round(rotationAngle / 45);
             piece.orientation = ((piece.orientation + steps) % numOrientations + numOrientations) % numOrientations;
             piece.anchor.subtract(center).rotate(steps * 45).add(center);
-            clampPiece();
             if (steps !== 0) rotations++;
             // Keep the same visible pose when committing exact 45-degree geometry.
             displayedAngle -= steps * 45;
@@ -193,13 +194,13 @@
         const actions = {
             cursor: updateCursor,
             hideCursor() { clearRotationPreview(); hideCursor(); },
-            next() { clearRotationPreview(); active = (active + 1) % 7; highlight(); },
             begin(position) {
                 clearRotationPreview();
                 const location = cursorPoint(position);
                 let hit = -1;
                 // Later polygons are drawn on top; test their actual shape, including edges.
                 for (let i = 6; i >= 0; i--) {
+                    if (!isTanMovable(i)) continue;
                     if (containsPoint(gameOutline[i].getPoints(), location) !== -1) {
                         hit = i;
                         break;
@@ -219,9 +220,14 @@
                 const piece = gameOutline[active];
                 const delta = point((position.x - startPosition.x) * 45, (position.y - startPosition.y) * 30);
                 piece.anchor = startAnchor.dup().add(delta);
-                // Bounds include the visible rotation while dragging.
+                clampPiece(displayedAngle);
                 renderRotation();
             },
+            rebaseMove(position) {
+                lastPosition = startPosition = position;
+                startAnchor = gameOutline[active].anchor.dup();
+            },
+            isRotationSettling() { return rotationSettling || displayedAngle !== rotationAngle; },
             rotate(angle) {
                 // Do not interrupt the residual settling animation with repeated idle samples.
                 if (angle === 0 && rotationSettling) return true;
@@ -279,6 +285,7 @@
         window.addEventListener("blur", releaseKeyboardRotation);
 
         function requestCalibration() {
+            window.dispatchEvent(new CustomEvent('tangram-motion-break'));
             if (input) input.reset();
             controller = new window.SingleIMUController();
             controller.tiltClamp *= config.MOVEMENT_RANGE;
@@ -309,13 +316,16 @@
         }
 
         function receive(event) {
-            let sample;
-            try { sample = window.RehaPianoInput.parse(JSON.parse(event.data)); }
+            let sample, raw;
+            try { raw = JSON.parse(event.data); sample = window.RehaPianoInput.parse(raw); }
             catch (error) { return; }
             if (!sample) return;
+            const selectedHand = config.USE_LEFT_HAND ? 'left' : 'right';
+            if ((raw.hand === 'left' || raw.hand === 'right') && raw.hand !== selectedHand) return;
             const now = performance.now();
             // A gap can end between watchdog ticks; it must not count as a continuous grip.
             if (lastSampleAt !== null && now - lastSampleAt > 1000) {
+                window.dispatchEvent(new CustomEvent('tangram-motion-break'));
                 input.cancel();
                 calibrationStart = null;
             }
@@ -328,7 +338,9 @@
                     progress.textContent = "Calibration: " + Math.min(100, Math.floor(elapsed / 13)) + "%";
                     if (elapsed >= 1300) {
                         const imu = sample.imu;
-                        if (imu.quatW !== undefined) controller.calibrateNeutral({ w: imu.quatW, x: imu.quatX, y: imu.quatY, z: imu.quatZ });
+                        if (imu.quatW !== undefined) controller.calibrateNeutral(
+                            { w: imu.quatW, x: imu.quatX, y: imu.quatY, z: imu.quatZ },
+                            [imu.gravX, imu.gravY, imu.gravZ]);
                         else eulerNeutral = { pitch: imu.pitch, roll: imu.roll };
                         calibrated = true;
                         calibrating = false;
@@ -345,6 +357,13 @@
             if (eulerNeutral) sample.imu = { ...sample.imu,
                 pitch: sample.imu.pitch - eulerNeutral.pitch, roll: sample.imu.roll - eulerNeutral.roll };
             if (rotationKey !== null) return;
+            if (calibrated && playing() && currentTan === -1) {
+                const clock = Number.isFinite(raw.sys_mono) ? 'sys_mono' : Number.isFinite(raw.ts) ? 'ts' : 'arrival';
+                window.dispatchEvent(new CustomEvent('tangram-motion-sample', { detail: {
+                    sample, hand: selectedHand, time: clock === 'arrival' ? now / 1000 : raw[clock],
+                    clock, device: raw.port || ''
+                } }));
+            }
             input.update(sample, now, calibrated && playing() && currentTan === -1);
             progress.textContent = input.waitForRelease ? "Calibrated. Release your fingers to start." : "Calibrated.";
         }
