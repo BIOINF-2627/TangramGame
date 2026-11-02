@@ -231,6 +231,9 @@
             rotate(angle) {
                 // Do not interrupt the residual settling animation with repeated idle samples.
                 if (angle === 0 && rotationSettling) return true;
+                // Wrist rotation belongs to the piece under the cursor that was
+                // successfully picked up by begin(); never rotate the default selection.
+                if (!startAnchor || !playing()) return false;
                 rotationSettling = false;
                 rotationAngle = angle;
                 scheduleRotation();
