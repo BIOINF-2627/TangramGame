@@ -7,6 +7,8 @@
     // Rotation-only settings ported from the improved PentominoGame controller.
     const ROTATE_SPEED_DPS = 180, ROTATE_SETTLE_FACTOR = 2, ROTATE_TAP_MS = 150;
     const FLIP_ANIMATION_MS = 450;
+    // The sensor stream can pause for about a second while its connection renews.
+    const SAMPLE_TIMEOUT_MS = 2000;
 
     window.addEventListener("load", async function () {
         const status = document.getElementById("rehapiano-status");
@@ -34,6 +36,7 @@
         let controller, input, socket, reconnectTimer;
         let connected = false, calibrated = false, calibrating = true;
         let calibrationStart = null, lastSampleAt = null, eulerNeutral = null;
+        let calibrationSqueezeStart = null, lastCalibrationTap = null, calibrationNeedsRelease = false;
         let active = 0, startPosition = null, startAnchor = null;
         let lastPosition = null, rotationAngle = 0, displayedAngle = 0;
         let animationFrame = null, lastFrameAt = null;
@@ -301,6 +304,8 @@
             calibrating = true;
             eulerNeutral = null;
             calibrationStart = null;
+            calibrationSqueezeStart = lastCalibrationTap = null;
+            calibrationNeedsRelease = false;
             progress.textContent = "Hold your hand in a neutral position and squeeze all five fingers for 1.3 seconds.";
             highlight();
         }
@@ -326,8 +331,28 @@
             const selectedHand = config.USE_LEFT_HAND ? 'left' : 'right';
             if ((raw.hand === 'left' || raw.hand === 'right') && raw.hand !== selectedHand) return;
             const now = performance.now();
+            const fingersPressed = input.allPressed(sample);
+            if (!calibrating) {
+                if (fingersPressed && calibrationSqueezeStart === null) calibrationSqueezeStart = now;
+                if (!fingersPressed && calibrationSqueezeStart !== null) {
+                    const duration = now - calibrationSqueezeStart;
+                    calibrationSqueezeStart = null;
+                    if (duration >= 50 && duration <= 500) {
+                        if (lastCalibrationTap !== null && now - lastCalibrationTap <= 700) {
+                            input.cancel();
+                            calibrating = true;
+                            calibrated = false;
+                            calibrationNeedsRelease = true;
+                            calibrationStart = null;
+                            lastCalibrationTap = null;
+                            progress.textContent = "Calibration mode: release your fingers, then hold all five for 1.3 seconds.";
+                            highlight();
+                        } else lastCalibrationTap = now;
+                    }
+                }
+            }
             // A gap can end between watchdog ticks; it must not count as a continuous grip.
-            if (lastSampleAt !== null && now - lastSampleAt > 1000) {
+            if (lastSampleAt !== null && now - lastSampleAt > SAMPLE_TIMEOUT_MS) {
                 window.dispatchEvent(new CustomEvent('tangram-motion-break'));
                 input.cancel();
                 calibrationStart = null;
@@ -335,7 +360,14 @@
             lastSampleAt = now;
             window.dispatchEvent(new CustomEvent("imu-sample", { detail: sample }));
             if (calibrating) {
-                if (input.allPressed(sample)) {
+                if (calibrationNeedsRelease) {
+                    if (!fingersPressed) {
+                        calibrationNeedsRelease = false;
+                        progress.textContent = "Calibration mode: hold all five fingers for 1.3 seconds.";
+                    }
+                    return;
+                }
+                if (fingersPressed) {
                     if (calibrationStart === null) calibrationStart = now;
                     const elapsed = now - calibrationStart;
                     progress.textContent = "Calibration: " + Math.min(100, Math.floor(elapsed / 13)) + "%";
@@ -353,7 +385,7 @@
                     }
                 } else {
                     calibrationStart = null;
-                    progress.textContent = "Hold your hand in a neutral position and squeeze all five fingers for 1.3 seconds.";
+                        progress.textContent = "Hold your hand in a neutral position and squeeze all five fingers for 1.3 seconds.";
                 }
                 return;
             }
@@ -418,7 +450,8 @@
             if (suspended) { suspended = false; connect(); }
         });
         setInterval(() => {
-            if (connected && lastSampleAt !== null && performance.now() - lastSampleAt > 1000) {
+            if (connected && lastSampleAt !== null && performance.now() - lastSampleAt > SAMPLE_TIMEOUT_MS) {
+                window.dispatchEvent(new CustomEvent('tangram-motion-break'));
                 input.cancel();
                 calibrationStart = null;
                 lastSampleAt = null;

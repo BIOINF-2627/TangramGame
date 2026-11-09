@@ -132,7 +132,7 @@ existing-piece controls in `src/components/PentominoGame.tsx`, with Tangram's
   150 ms) turns one 45-degree step. These rotation controls are ported from
   `rehapiano-game-improve` and work without a sensor connection.
 * Changing hands or reconnecting requires calibration again. Missing samples
-  stop a move after one second; the connection automatically retries every two
+  stop a move after two seconds; the connection automatically retries every two
   seconds. Mouse and touch controls remain available without the sensor.
 
 Quaternion cursor control keeps its axes fixed when the glove is turned like a

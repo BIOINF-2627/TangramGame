@@ -41,6 +41,7 @@
             this.rotationCandidateDegrees = 0;
             this.cursorPosition = null;
             this.cursorOffset = { x: 0, y: 0 };
+            this.lastAutoRecenter = -Infinity;
             this.flipDegrees = 0;
             this.flipActiveAt = null;
             this.waitForRelease = true;
@@ -170,6 +171,15 @@
                 y: Math.max(-1, Math.min(1, rawPosition.y + this.cursorOffset.y))
             };
             this.cursorPosition = position;
+            // If the absolute tilt mapping saturates while dragging, make the
+            // current wrist pose the new neutral without moving the cursor or piece.
+            if (grip && !rotating && now - this.lastAutoRecenter > 1200 &&
+                Math.max(Math.abs(rawPosition.x), Math.abs(rawPosition.y)) > 0.92 &&
+                this.controller.recenterNeutral(sample.imu)) {
+                this.cursorOffset = { x: position.x, y: position.y };
+                this.lastAutoRecenter = now;
+                if (this.actions.rebaseMove && this.moving) this.actions.rebaseMove(position);
+            }
             if (startingGrip) this.gripPosition = position;
             if (this.actions.cursor) this.actions.cursor(position, grip);
             if (!grip && this.gripping) {

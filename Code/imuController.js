@@ -98,6 +98,14 @@ class SingleIMUController {
         this.screenDown = projectedLength > 0.15 ?
             [down[0] / projectedLength, down[1] / projectedLength] : [-1, 0];
     }
+    recenterNeutral(raw) {
+        if (!raw || ![raw.quatW, raw.quatX, raw.quatY, raw.quatZ].every(Number.isFinite)) return false;
+        this.calibrateNeutral({ w: raw.quatW, x: raw.quatX, y: raw.quatY, z: raw.quatZ },
+            [raw.gravX, raw.gravY, raw.gravZ]);
+        this.posX = 0;
+        this.posY = 0;
+        return true;
+    }
     normalize(raw) {
         var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o;
         return {
