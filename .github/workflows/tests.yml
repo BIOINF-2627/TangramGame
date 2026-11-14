@@ -1,0 +1,27 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Unit tests
+        run: node --test tests/motion-score.test.cjs tests/rehapiano-input.test.cjs
+
+      - name: Integration tests
+        run: node --test tests/rehapiano-game.test.cjs tests/rehapiano-websocket.integration.test.cjs
