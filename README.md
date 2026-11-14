@@ -158,6 +158,19 @@ Euler-only sensors are supported with neutral pitch/roll calibration.
 
 Run the sensor-input regression tests with `node --test tests/*.test.cjs`.
 
+### Run the web app with Docker
+
+Build and start the static web app:
+
+```sh
+docker build -t tangram-generator .
+docker run --rm -p 8080:80 tangram-generator
+```
+
+Open `http://localhost:8080`. The RehaPiano streamer still runs separately; set
+its WebSocket address in `Code/configuration.json` if it is not available at
+`ws://127.0.0.1:5555/ws` from the browser's computer.
+
 The main integration files are `Code/rehapiano.js` (connection, cursor, geometry
 and animations), `Code/rehapianoInput.js` (grips and gestures), and
 `Code/imuController.js` (orientation mapping and filtering).

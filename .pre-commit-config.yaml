@@ -1,0 +1,43 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=1000]
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+      - id: check-json
+      - id: check-merge-conflict
+
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: v1.5.0
+    hooks:
+      - id: detect-secrets
+        args: [--baseline, .secrets.baseline]
+
+  # detect-secrets can miss short, low-entropy API keys.
+  - repo: local
+    hooks:
+      - id: known-key-formats
+        name: Known API key formats
+        language: pygrep
+        entry: '\b(sk-[A-Za-z0-9]{16,}|rpa_[A-Za-z0-9]{20,})'
+
+      - id: javascript-syntax
+        name: JavaScript syntax (Node.js)
+        language: system
+        entry: node scripts/check-js-syntax.cjs
+        types: [javascript]
+
+      - id: node-tests
+        name: Node.js test suite
+        language: system
+        entry: node --test
+        pass_filenames: false
+        always_run: true
+
+  - repo: https://github.com/AleksaC/hadolint-py
+    rev: v2.12.1b3
+    hooks:
+      - id: hadolint
+        files: ^Dockerfile$

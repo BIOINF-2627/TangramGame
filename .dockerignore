@@ -1,0 +1,13 @@
+.git
+.github
+.pre-commit-config.yaml
+.secrets.baseline
+analysis/
+tests/
+scripts/
+Code/Evaluation/
+Code/Server/
+README.md
+README_REHAPIANO.md
+PLAYTEST_FEEDBACK_FORM.md
+LICENSE
