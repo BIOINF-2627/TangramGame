@@ -79,9 +79,10 @@
         }
 
         allPressed(sample) {
+            const sensitivity = this.config.TENSOMETER_SENSITIVITY || 1;
             return sample.adc.slice(1, 6).every(value =>
-                Math.abs(value) > this.config.TENSOMETER_RAW_THRESHOLD ||
-                Math.abs(value) / 128 > this.config.TENSOMETER_NORM_THRESHOLD);
+                Math.abs(value) > this.config.TENSOMETER_RAW_THRESHOLD / sensitivity ||
+                Math.abs(value) / 128 > this.config.TENSOMETER_NORM_THRESHOLD / sensitivity);
         }
 
         updateRotation(imu, now, dt, grip) {

@@ -2,7 +2,8 @@
 (function () {
     "use strict";
     const defaults = { WEBSOCKET_URL: "ws://127.0.0.1:5555/ws",
-        TENSOMETER_RAW_THRESHOLD: 2000, TENSOMETER_NORM_THRESHOLD: 12, USE_LEFT_HAND: true,
+        TENSOMETER_RAW_THRESHOLD: 2000, TENSOMETER_NORM_THRESHOLD: 12,
+        TENSOMETER_SENSITIVITY: 1, USE_LEFT_HAND: true,
         MOVEMENT_RANGE: 1 };
     // Rotation-only settings ported from the improved PentominoGame controller.
     const ROTATE_SPEED_DPS = 180, ROTATE_SETTLE_FACTOR = 2, ROTATE_TAP_MS = 150;
@@ -21,6 +22,9 @@
             const response = await fetch("configuration.json", { cache: "no-cache" });
             if (response.ok) config = { ...config, ...await response.json() };
         } catch (error) { console.warn("RehaPiano: using default configuration", error); }
+        if (!Number.isFinite(config.TENSOMETER_SENSITIVITY) || config.TENSOMETER_SENSITIVITY <= 0) {
+            config.TENSOMETER_SENSITIVITY = defaults.TENSOMETER_SENSITIVITY;
+        }
         try {
             const response = await fetch(".env", { cache: "no-cache" });
             if (response.ok) {

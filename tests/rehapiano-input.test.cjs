@@ -427,3 +427,20 @@ test('lost connection or menu cancels a hold and requires fingers to be released
     input.update(sample(true), 1300, true);
     assert.equal(calls.length, count);
 });
+
+test('finger thresholds are inclusive by channel rule and sensitivity is applied consistently', () => {
+    const { input } = setup(true, { TENSOMETER_RAW_THRESHOLD: 2000,
+        TENSOMETER_NORM_THRESHOLD: 12, TENSOMETER_SENSITIVITY: 2 });
+    const make = values => ({ adc: [0, ...values], imu: { pitch: 0, roll: 0 } });
+    assert.equal(input.allPressed(make([769, -769, 769, -769, 769])), true);
+    assert.equal(input.allPressed(make([768, 769, 769, 769, 769])), false);
+});
+
+test('invalid rotation settings fall back safely and stop threshold cannot exceed start threshold', () => {
+    const { input } = setup(true, { ROTATION_START_DPS: -1, ROTATION_STOP_DPS: 99,
+        ROTATION_CONFIRM_MS: Infinity, ROTATION_DOMINANCE: 0 });
+    assert.deepEqual(JSON.parse(JSON.stringify(input.rotationConfig)), {
+        ROTATION_START_DPS: 20, ROTATION_STOP_DPS: 20,
+        ROTATION_CONFIRM_MS: 80, ROTATION_DOMINANCE: 1.5
+    });
+});

@@ -192,6 +192,7 @@ Medium; для других уровней результат помечаетс
   "WEBSOCKET_URL": "ws://127.0.0.1:5555/ws",
   "TENSOMETER_RAW_THRESHOLD": 2000,
   "TENSOMETER_NORM_THRESHOLD": 12,
+  "TENSOMETER_SENSITIVITY": 1,
   "USE_LEFT_HAND": true,
   "ROTATION_START_DPS": 20,
   "ROTATION_STOP_DPS": 8,
@@ -206,6 +207,10 @@ Medium; для других уровней результат помечаетс
 Math.abs(value) > TENSOMETER_RAW_THRESHOLD ||
 Math.abs(value) / 128 > TENSOMETER_NORM_THRESHOLD
 ```
+
+Оба порога делятся на `TENSOMETER_SENSITIVITY`. Значение `2` снижает нужное
+усилие примерно вдвое, `0.5` повышает его вдвое; значение `1` сохраняет исходные
+пороги. Параметр применяется одинаково к каждому пальцу, включая калибровку.
 
 Из-за `||` при текущих настройках достаточно `abs(value) > 1536` для каждого
 пальца. Полный сжим прекращается, когда хотя бы один палец перестаёт проходить

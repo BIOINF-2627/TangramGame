@@ -75,7 +75,7 @@ python3 -m http.server 8090 --directory Code
 
 Open `http://localhost:8090`. Start the RehaPiano streamer separately; the default
 sensor endpoint is `ws://127.0.0.1:5555/ws`. Edit `Code/configuration.json` to change
-the WebSocket URL, finger thresholds, or default hand. On a remote computer,
+the WebSocket URL, finger thresholds and sensitivity, or default hand. On a remote computer,
 `127.0.0.1` refers to the computer running the browser. An HTTPS page needs a secure
 `wss://` endpoint.
 
@@ -151,6 +151,9 @@ channels are `adc[1..5]`, gyroscope values already arrive in degrees/second
 and quaternion fields are `quatW`, `quatX`, `quatY`, `quatZ`. Optional gravity
 fields are `gravX`, `gravY`, `gravZ`; only their direction is used. Finger pressure uses
 the original thresholds: absolute raw value above 2000 OR value / 128 above 12.
+Adjust `TENSOMETER_SENSITIVITY` in `Code/configuration.json` to change how much
+pressure is needed: `2` halves both thresholds, while `0.5` doubles them. The
+default `1` keeps the original thresholds. Reload the page after editing.
 Euler-only sensors are supported with neutral pitch/roll calibration.
 
 Run the sensor-input regression tests with `node --test tests/*.test.cjs`.
