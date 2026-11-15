@@ -5,3 +5,6 @@ analysis/
 /Code/Server/node_modules/
 /Latex/chapters/*.log
 /Code/Evaluation/node_modules/
+/node_modules/
+/playwright-report/
+/test-results/

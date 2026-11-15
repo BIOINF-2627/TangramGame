@@ -158,6 +158,10 @@ Euler-only sensors are supported with neutral pitch/roll calibration.
 
 Run the sensor-input regression tests with `node --test tests/*.test.cjs`.
 
+Run the browser-level RehaPiano test with `npm ci`, `npx playwright install chromium`,
+then `npm run test:e2e`. It streams fixture sensor readings through a local WebSocket,
+checks calibration and cursor-driven piece movement, and does not require a glove.
+
 ### Run the web app with Docker
 
 Build and start the static web app:
