@@ -1,0 +1,36 @@
+services:
+  game:
+    build: .
+    ports:
+      - "${GAME_PORT:-8080}:80"
+    restart: unless-stopped
+    depends_on:
+      rehapiano-streamer:
+        condition: service_healthy
+
+  rehapiano-streamer:
+    image: harbor.rehapiano.com/rehapiano-device/rehapiano-streamer:${STREAMER_IMAGE_TAG:-test-latest}
+    restart: unless-stopped
+    # The image runs as a non-root user, but Docker creates fresh named volumes
+    # as root. The streamer must create /app/recordings/raw at startup.
+    user: "0:0"
+    privileged: true
+    group_add:
+      - "20"
+    ports:
+      - "${STREAMER_BIND_PORT:-5555}:5555"
+    volumes:
+      - /dev:/dev
+      - streamer-recordings:/app/recordings
+    environment:
+      PYTHONUNBUFFERED: "1"
+      RECORDINGS_DIR: /app/recordings
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5555/api/devices', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  streamer-recordings:

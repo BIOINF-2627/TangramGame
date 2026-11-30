@@ -211,6 +211,69 @@ var showAction = function (event) {
     }
 };
 
+var confettiFrame = null;
+
+/* A brief, decorative celebration when the player solves the puzzle. */
+var launchConfetti = function () {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var canvas = document.getElementById('confetti');
+    if (!canvas || !canvas.getContext) return;
+    if (confettiFrame !== null) cancelAnimationFrame(confettiFrame);
+
+    var context = canvas.getContext('2d');
+    if (!context) return;
+    var ratio = Math.min(window.devicePixelRatio || 1, 2);
+    var width = window.innerWidth;
+    var height = window.innerHeight;
+    canvas.width = width * ratio;
+    canvas.height = height * ratio;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+    var colors = ['#e94f64', '#f5b942', '#39a9a3', '#6c63c7', '#3299bb', '#f07b3f'];
+    var particles = [];
+    for (var i = 0; i < 150; i++) {
+        var originX = width * (i % 2 === 0 ? 0.18 : 0.82);
+        particles.push({
+            x: originX + (Math.random() - 0.5) * width * 0.18,
+            y: height * (0.15 + Math.random() * 0.25),
+            vx: (Math.random() - 0.5) * 8,
+            vy: -3 - Math.random() * 8,
+            size: 5 + Math.random() * 7,
+            spin: (Math.random() - 0.5) * 0.25,
+            angle: Math.random() * Math.PI,
+            color: colors[Math.floor(Math.random() * colors.length)]
+        });
+    }
+
+    var started = null;
+    var drawFrame = function (timestamp) {
+        if (started === null) started = timestamp;
+        var elapsed = timestamp - started;
+        context.clearRect(0, 0, width, height);
+        for (var j = 0; j < particles.length; j++) {
+            var particle = particles[j];
+            particle.x += particle.vx;
+            particle.y += particle.vy;
+            particle.vy += 0.16;
+            particle.vx *= 0.995;
+            particle.angle += particle.spin;
+            context.save();
+            context.translate(particle.x, particle.y);
+            context.rotate(particle.angle);
+            context.fillStyle = particle.color;
+            context.fillRect(-particle.size / 2, -particle.size / 2, particle.size, particle.size * 0.65);
+            context.restore();
+        }
+        if (elapsed < 2600) {
+            confettiFrame = requestAnimationFrame(drawFrame);
+        } else {
+            context.clearRect(0, 0, width, height);
+            confettiFrame = null;
+        }
+    };
+    confettiFrame = requestAnimationFrame(drawFrame);
+};
+
 /* Game logic - Check if the tangram has already been solved */
 var checkSolved = function () {
     if (gameSolved) return;
@@ -242,6 +305,7 @@ var checkSolved = function () {
     /* Color the tan pieces and display some statistics about the game play */
     gameSolved = true;
     stopWatch();
+    launchConfetti();
     var tangramPieces = document.getElementsByClassName("tan");
     for (var tanIndex = 0; tanIndex < tangramPieces.length; tanIndex++) {
         tangramPieces[tanIndex].setAttributeNS(null, "fill", "#3299BB");
@@ -252,12 +316,12 @@ var checkSolved = function () {
     var line0 = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
     line0.setAttributeNS(null, 'x', '66');
     line0.setAttributeNS(null, 'y', '24');
-    line0.textContent = "You solved it";
+    line0.textContent = "Congratulations!";
     watch.appendChild(line0);
     var line1 = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
     line1.setAttributeNS(null, 'x', '66');
     line1.setAttributeNS(null, 'y', '27');
-    line1.textContent = "in \uf017  " + (minutes ? (minutes > 9 ? minutes : "0" +
+    line1.textContent = "Solved in \uf017  " + (minutes ? (minutes > 9 ? minutes : "0" +
     minutes) : "00") + ":" + (seconds > 9 ? seconds : "0" + seconds) + " with";
     watch.appendChild(line1);
     var line2 = document.createElementNS("http://www.w3.org/2000/svg", "tspan");

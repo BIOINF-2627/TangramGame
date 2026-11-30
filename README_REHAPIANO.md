@@ -6,15 +6,30 @@
 
 ## Запуск
 
-Из папки `TangramGenerator`:
+Игра и streamer запускаются одной командой из папки `TangramGenerator`:
 
 ```bash
-python3 -m http.server 8090 --directory Code
+docker compose up -d --build
 ```
 
-Откройте `http://localhost:8090`. Стример RehaPiano запускается отдельно.
-Странице нужен HTTP-сервер: генератор использует Web Worker.
-Мышь, сенсорный экран и клавиши R/E работают без устройства.
+Откройте `http://localhost:8080`. Compose запускает игру и RehaPiano streamer,
+публикующий WebSocket на порту `5555`. Используется образ
+`harbor.rehapiano.com/rehapiano-device/rehapiano-streamer:test-latest` — тот же,
+что и в вашей команде запуска. Контейнеру streamer нужен доступ к `/dev` для
+подключения устройства; записи сохраняются в Docker volume `streamer-recordings`.
+
+Порты можно изменить переменными `GAME_PORT` и `STREAMER_BIND_PORT`.
+
+```bash
+GAME_PORT=8090 docker compose up -d --build
+```
+
+Если меняете порт streamer, обновите `WEBSOCKET_URL` в `Code/configuration.json`.
+Адрес WebSocket открывает браузер пользователя;
+`127.0.0.1` означает компьютер, на котором запущен браузер. Мышь, сенсорный
+экран и клавиши R/E работают без устройства.
+
+Остановить оба сервиса: `docker compose down`.
 
 ## Управление
 

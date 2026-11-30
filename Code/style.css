@@ -34,6 +34,15 @@ svg .motion-label {
 }
 #hint:disabled { opacity: 0.5; cursor: default; }
 
+#confetti {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
 #motion-result { box-sizing: border-box; margin-top: 1rem; padding: 1.25rem; background: white; border-radius: 10px; color: #173844; }
 #motion-result[hidden] { display: none; }
 #motion-result h2 { margin: 0 0 0.75rem; font-size: 1.25rem; }

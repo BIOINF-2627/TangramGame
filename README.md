@@ -164,18 +164,24 @@ Run the browser-level RehaPiano test with `npm ci`, `npx playwright install chro
 then `npm run test:e2e`. It streams fixture sensor readings through a local WebSocket,
 checks calibration and cursor-driven piece movement, and does not require a glove.
 
-### Run the web app with Docker
+### Run the game and RehaPiano streamer with Docker Compose
 
-Build and start the static web app:
+From this repository root, run:
 
 ```sh
-docker build -t tangram-generator .
-docker run --rm -p 8080:80 tangram-generator
+docker compose up -d --build
 ```
 
-Open `http://localhost:8080`. The RehaPiano streamer still runs separately; set
-its WebSocket address in `Code/configuration.json` if it is not available at
-`ws://127.0.0.1:5555/ws` from the browser's computer.
+Open `http://localhost:8080`. Compose starts the game and streamer, publishing
+the streamer's WebSocket on port 5555. It uses the `test-latest` streamer image,
+matching the RehaPiano test stack. The streamer container accesses host devices
+through `/dev`, and its recordings persist in the `streamer-recordings` Docker
+volume.
+
+Override published ports with `GAME_PORT` and `STREAMER_BIND_PORT`. If the
+streamer port changes, update `WEBSOCKET_URL` in `Code/configuration.json` too.
+The WebSocket URL is used by the browser, so `127.0.0.1` refers to the computer
+running that browser. Stop both services with `docker compose down`.
 
 The main integration files are `Code/rehapiano.js` (connection, cursor, geometry
 and animations), `Code/rehapianoInput.js` (grips and gestures), and
